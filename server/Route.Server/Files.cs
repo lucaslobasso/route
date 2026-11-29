@@ -108,12 +108,12 @@ public sealed class Files(PathGuard guard)
     {
         if (PathGuard.Segments(path).Length == 0)
         {
-            var roots = guard.Roots.Select(r =>
+            var roots = guard.VisibleRoots.Select(r =>
             {
                 var di = new DirectoryInfo(r.Path);
                 return new Entry(r.Name, "/" + r.Name, true, 0, Iso.Format(di.Exists ? di.LastWriteTimeUtc : DateTime.UnixEpoch), "other", "");
             });
-            return new Listing("/", roots.ToList()); // roots keep their configured order
+            return new Listing("/", roots.ToList()); // roots keep their configured order; hidden roots are never listed
         }
         var res = guard.Resolve(path);
         if (File.Exists(res.FullPath)) throw RouteException.BadRequest("not a folder", "not_a_folder");
@@ -135,7 +135,7 @@ public sealed class Files(PathGuard guard)
         if (string.IsNullOrWhiteSpace(q)) throw RouteException.BadRequest("q is required");
         limit = Math.Clamp(limit <= 0 ? 200 : limit, 1, 1000);
         var starts = PathGuard.Segments(path).Length == 0
-            ? guard.Roots.Select(r => guard.Resolve(r, [])).ToList()
+            ? guard.VisibleRoots.Select(r => guard.Resolve(r, [])).ToList() // "/" never searches hidden roots
             : [guard.Resolve(path)];
         var found = new List<Entry>();
         var truncated = false;
@@ -169,7 +169,8 @@ public sealed class Files(PathGuard guard)
         return new SearchResult(found, truncated);
     }
 
-    public List<RootInfo> RootInfos() => guard.Roots.Select(r =>
+    /// <summary>The normal roots, or (<paramref name="hidden"/>) the hidden ones.</summary>
+    public List<RootInfo> RootInfos(bool hidden = false) => (hidden ? guard.HiddenRoots : guard.VisibleRoots).Select(r =>
     {
         long free = 0, total = 0;
         try

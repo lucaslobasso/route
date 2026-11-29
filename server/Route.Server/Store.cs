@@ -8,6 +8,9 @@ public sealed record TrashRow(string Id, string Root, string Name, string Origin
 /// <summary>An upload session; the partial bytes live in <c>/data/uploads/&lt;id&gt;.part</c>.</summary>
 public sealed record UploadRow(string Id, string User, string Dir, string Name, long Size, string Conflict, string Created);
 
+/// <summary>A hidden PIN: base64 PBKDF2-SHA256 hash (32 bytes) and salt (16 bytes), with its iteration count.</summary>
+public sealed record HiddenPinRow(string Hash, string Salt, int Iterations);
+
 /// <summary>SQLite storage (<c>/data/route.db</c>). One pooled connection per operation; every statement is parameterised.</summary>
 public sealed class Store
 {
@@ -27,6 +30,7 @@ public sealed class Store
         Exec(c, "CREATE TABLE IF NOT EXISTS trash(id TEXT PRIMARY KEY, root TEXT NOT NULL, name TEXT NOT NULL, original_path TEXT NOT NULL, deleted_at TEXT NOT NULL, size INTEGER NOT NULL, dir INTEGER NOT NULL)");
         Exec(c, "CREATE TABLE IF NOT EXISTS resume(user TEXT NOT NULL, path TEXT NOT NULL, position REAL NOT NULL, duration REAL NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(user, path))");
         Exec(c, "CREATE TABLE IF NOT EXISTS state(user TEXT NOT NULL, key TEXT NOT NULL, json TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(user, key))");
+        Exec(c, "CREATE TABLE IF NOT EXISTS hidden_pins(user TEXT PRIMARY KEY, hash TEXT NOT NULL, salt TEXT NOT NULL, iterations INTEGER NOT NULL, updated TEXT NOT NULL)");
         Exec(c, "CREATE TABLE IF NOT EXISTS uploads(id TEXT PRIMARY KEY, user TEXT NOT NULL, dir TEXT NOT NULL, name TEXT NOT NULL, size INTEGER NOT NULL, conflict TEXT NOT NULL, created TEXT NOT NULL)");
     }
 
@@ -112,6 +116,20 @@ public sealed class Store
         using var c = Open();
         Exec(c, "INSERT INTO state(user, key, json, updated) VALUES($u, $k, $j, $t) ON CONFLICT(user, key) DO UPDATE SET json = $j, updated = $t",
             ("$u", user), ("$k", key), ("$j", json), ("$t", Now()));
+    }
+
+    // ---- hidden PINs (per transit user; PBKDF2-SHA256, base64 hash + salt) ----
+
+    public HiddenPinRow? GetHiddenPin(string user) =>
+        Query("SELECT hash, salt, iterations FROM hidden_pins WHERE user = $u",
+            r => new HiddenPinRow(r.GetString(0), r.GetString(1), r.GetInt32(2)), ("$u", user)).FirstOrDefault();
+
+    public void PutHiddenPin(string user, HiddenPinRow pin)
+    {
+        using var c = Open();
+        Exec(c, "INSERT INTO hidden_pins(user, hash, salt, iterations, updated) VALUES($u, $h, $s, $i, $t) " +
+                "ON CONFLICT(user) DO UPDATE SET hash = $h, salt = $s, iterations = $i, updated = $t",
+            ("$u", user), ("$h", pin.Hash), ("$s", pin.Salt), ("$i", pin.Iterations), ("$t", Now()));
     }
 
     // ---- uploads ----

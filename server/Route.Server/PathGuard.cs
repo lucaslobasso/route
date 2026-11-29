@@ -40,9 +40,26 @@ public sealed class PathGuard(IReadOnlyList<RootDef> roots)
     public const string TrashDir = ".route-trash";
     private static readonly StringComparison PathCmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
+    /// <summary>Every configured root, hidden ones included (callers that list must filter: <see cref="VisibleRoots"/>).</summary>
     public IReadOnlyList<RootDef> Roots => roots;
 
+    /// <summary>The normal (not hidden) roots, in configured order.</summary>
+    public IEnumerable<RootDef> VisibleRoots => roots.Where(r => !r.Hidden);
+
+    /// <summary>The hidden roots, in configured order.</summary>
+    public IEnumerable<RootDef> HiddenRoots => roots.Where(r => r.Hidden);
+
     public RootDef? Root(string name) => roots.FirstOrDefault(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// 404 (the same answer as an unknown root) when <paramref name="virtualPath"/> is inside a hidden root and this request
+    /// is not hidden-unlocked (<see cref="HiddenScope"/>). For endpoints that take a path without resolving it on disk.
+    /// </summary>
+    public void RequireReachable(string? virtualPath)
+    {
+        var segs = Segments(virtualPath);
+        if (segs.Length > 0 && Root(segs[0]) is { Hidden: true } && !HiddenScope.Allowed) throw RouteException.NotFound($"no root named {segs[0]}");
+    }
 
     /// <summary>Splits and checks a virtual path. Returns the segments (first = root name); empty for "/".</summary>
     public static string[] Segments(string? virtualPath)
@@ -80,6 +97,8 @@ public sealed class PathGuard(IReadOnlyList<RootDef> roots)
 
     public Resolved Resolve(RootDef root, ReadOnlySpan<string> rel)
     {
+        // Hidden roots answer exactly like a missing root unless the request carries a valid hidden token.
+        if (root.Hidden && !HiddenScope.Allowed) throw RouteException.NotFound($"no root named {root.Name}");
         var rootReal = RootReal(root);
         var joined = rel.Length == 0 ? root.Path : System.IO.Path.Join([root.Path, .. rel.ToArray()]);
         var lexical = System.IO.Path.GetFullPath(joined);
@@ -160,6 +179,30 @@ public sealed class PathGuard(IReadOnlyList<RootDef> roots)
             cur = next;
         }
         return cur.Length > prefix.Length ? System.IO.Path.TrimEndingDirectorySeparator(cur) : cur;
+    }
+}
+
+/// <summary>
+/// Whether the current request may touch hidden roots: set by the hidden-token middleware (<see cref="Hidden"/>) for the
+/// request's async flow. Default false, so code paths without a request (or without a token) can never reach a hidden root.
+/// </summary>
+public static class HiddenScope
+{
+    private static readonly AsyncLocal<bool> Current = new();
+
+    public static bool Allowed => Current.Value;
+
+    /// <summary>Allows hidden roots until the returned scope is disposed (tests, and the middleware).</summary>
+    public static IDisposable Allow()
+    {
+        var before = Current.Value;
+        Current.Value = true;
+        return new Restore(before);
+    }
+
+    private sealed class Restore(bool before) : IDisposable
+    {
+        public void Dispose() => Current.Value = before;
     }
 }
 

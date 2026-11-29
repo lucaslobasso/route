@@ -1,7 +1,10 @@
 namespace Route.Server;
 
-/// <summary>One configured root: the virtual name the client sees, the host (container) path, and whether writes are refused.</summary>
-public sealed record RootDef(string Name, string Path, bool ReadOnly);
+/// <summary>
+/// One configured root: the virtual name the client sees, the host (container) path, whether writes are refused, and whether
+/// it is a hidden source (only reachable with a hidden token, see <see cref="Hidden"/>).
+/// </summary>
+public sealed record RootDef(string Name, string Path, bool ReadOnly, bool Hidden = false);
 
 public sealed record RouteSettings(int Port, string DataDir, string WebDir, IReadOnlyList<RootDef> Roots)
 {
@@ -37,9 +40,12 @@ public sealed record RouteSettings(int Port, string DataDir, string WebDir, IRea
     }
 
     /// <summary>
-    /// Parses <c>ROUTE_ROOTS</c>: <c>Name=/container/path[:ro]</c>, semicolon-separated. Names must be valid file names
-    /// (see <see cref="Names.Validate"/>) and unique ignoring case; paths must be absolute. A Windows drive path
-    /// (<c>C:\x</c> or <c>C:/x</c>) is accepted for local dev: only a trailing <c>:ro</c> marks read-only.
+    /// Parses <c>ROUTE_ROOTS</c>: <c>Name=/container/path[:flag...]</c>, semicolon-separated, flags <c>ro</c>, <c>rw</c> and
+    /// <c>hidden</c> in any order (<c>Archive=/roots/Archive:ro:hidden</c>). Whitespace around entries, names, paths and flags is
+    /// trimmed (a YAML folded block puts spaces / newlines after each ';'), empty entries are ignored, inner spaces are kept
+    /// (<c>NAS Videos=/roots/NAS Videos</c>). Names must be valid file names (see <see cref="Names.Check"/>; no <c>/ \ : ; =</c>
+    /// or control characters) and unique ignoring case; paths must be absolute. A Windows drive path (<c>C:\x</c> or
+    /// <c>C:/x</c>) is accepted for local dev: only trailing <c>:flag</c> parts are flags.
     /// Throws <see cref="InvalidOperationException"/> with a readable message on bad input.
     /// </summary>
     public static IReadOnlyList<RootDef> ParseRoots(string? raw)
@@ -49,12 +55,19 @@ public sealed record RouteSettings(int Port, string DataDir, string WebDir, IRea
         foreach (var part in raw.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var eq = part.IndexOf('=');
-            if (eq <= 0) throw new InvalidOperationException($"ROUTE_ROOTS entry '{part}' must be Name=/path[:ro]");
+            if (eq <= 0) throw new InvalidOperationException($"ROUTE_ROOTS entry '{part}' must be Name=/path[:ro][:hidden]");
             var name = part[..eq].Trim();
             var path = part[(eq + 1)..].Trim();
-            var ro = false;
-            if (path.EndsWith(":ro", StringComparison.OrdinalIgnoreCase)) { ro = true; path = path[..^3]; }
-            else if (path.EndsWith(":rw", StringComparison.OrdinalIgnoreCase)) path = path[..^3];
+            bool ro = false, hidden = false;
+            while (path.LastIndexOf(':') is var colon and >= 0)
+            {
+                var flag = path[(colon + 1)..].Trim().ToLowerInvariant();
+                if (flag == "ro") ro = true;
+                else if (flag == "hidden") hidden = true;
+                else if (flag != "rw") break;
+                path = path[..colon].TrimEnd();
+            }
+            if (name.IndexOfAny([';', '=']) >= 0) throw new InvalidOperationException($"ROUTE_ROOTS name '{name}': name cannot contain ; or =");
             if (Names.Check(name) is { } why) throw new InvalidOperationException($"ROUTE_ROOTS name '{name}': {why}");
             if (name.Equals(PathGuard.TrashDir, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"ROUTE_ROOTS name '{name}' is reserved");
@@ -64,7 +77,7 @@ public sealed record RouteSettings(int Port, string DataDir, string WebDir, IRea
                 throw new InvalidOperationException($"ROUTE_ROOTS name '{name}' is used twice");
             var full = System.IO.Path.GetFullPath(path);
             if (full.Length > 1) full = System.IO.Path.TrimEndingDirectorySeparator(full);
-            list.Add(new RootDef(name, full, ro));
+            list.Add(new RootDef(name, full, ro, hidden));
         }
         return list;
     }

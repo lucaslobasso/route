@@ -51,6 +51,7 @@ public sealed class Uploads(PathGuard guard, Store store, Ops ops, RouteSettings
         try
         {
             var row = store.Upload(id) ?? throw RouteException.NotFound("upload not found");
+            Reachable(row);
             var part = PartPath(id);
             if (!File.Exists(part)) throw RouteException.NotFound("upload not found");
             await using var fs = new FileStream(part, FileMode.Open, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
@@ -90,6 +91,7 @@ public sealed class Uploads(PathGuard guard, Store store, Ops ops, RouteSettings
         try
         {
             var row = store.Upload(id) ?? throw RouteException.NotFound("upload not found");
+            Reachable(row);
             var part = PartPath(id);
             if (!File.Exists(part)) throw RouteException.NotFound("upload not found");
             var have = new FileInfo(part).Length;
@@ -124,9 +126,17 @@ public sealed class Uploads(PathGuard guard, Store store, Ops ops, RouteSettings
         finally { gate.Release(); }
     }
 
+    /// <summary>An upload into a hidden root answers 404 without a hidden token (as an unknown id).</summary>
+    private void Reachable(UploadRow row)
+    {
+        try { guard.RequireReachable(row.Dir); }
+        catch (RouteException e) when (e.Status == 404) { throw RouteException.NotFound("upload not found"); }
+    }
+
     public bool Cancel(string id)
     {
         CheckId(id);
+        if (store.Upload(id) is { } row) Reachable(row);
         var known = store.Upload(id) is not null;
         store.RemoveUpload(id);
         Ops.TryDelete(PartPath(id));

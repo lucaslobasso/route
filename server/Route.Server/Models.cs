@@ -68,6 +68,11 @@ public sealed record SpriteInfo(string Url, double Interval, int Cols, int Rows,
 [JsonSerializable(typeof(ProbeResult))]
 [JsonSerializable(typeof(SpriteInfo))]
 [JsonSerializable(typeof(PendingResponse))]
+[JsonSerializable(typeof(LockedError))]
+[JsonSerializable(typeof(HiddenState))]
+[JsonSerializable(typeof(HiddenPinBody))]
+[JsonSerializable(typeof(HiddenUnlockBody))]
+[JsonSerializable(typeof(HiddenUnlocked))]
 internal sealed partial class RouteJson : JsonSerializerContext;
 
 public sealed record PendingResponse(bool Pending);

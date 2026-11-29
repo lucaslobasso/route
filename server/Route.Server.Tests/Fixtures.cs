@@ -7,7 +7,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Route.Server.Tests;
 
-/// <summary>Route on a TestServer: three roots in a temp dir (Videos and Docs writable, Ro read-only), its own data and web dirs.</summary>
+/// <summary>
+/// Route on a TestServer: three roots in a temp dir (Videos and Docs writable, Ro read-only) plus a hidden root with a space in its
+/// name ("Secret Stuff", only reachable with a hidden token), its own data and web dirs.
+/// </summary>
 public sealed class RouteApp : WebApplicationFactory<Program>
 {
     public string Base { get; } = Directory.CreateTempSubdirectory("route-test-").FullName;
@@ -16,12 +19,13 @@ public sealed class RouteApp : WebApplicationFactory<Program>
     public string Videos => Path.Combine(Base, "roots", "Videos");
     public string Docs => Path.Combine(Base, "roots", "Docs");
     public string Ro => Path.Combine(Base, "roots", "Ro");
+    public string Secret => Path.Combine(Base, "roots", "Secret Stuff");
     private readonly Dictionary<string, string?> _settings;
 
     public RouteApp(Dictionary<string, string?>? settings = null, Action<RouteApp>? seed = null)
     {
         _settings = settings ?? [];
-        foreach (var d in new[] { DataDir, WebDir, Videos, Docs, Ro }) Directory.CreateDirectory(d);
+        foreach (var d in new[] { DataDir, WebDir, Videos, Docs, Ro, Secret }) Directory.CreateDirectory(d);
         File.WriteAllText(Path.Combine(WebDir, "index.html"), "<html>route-index</html>");
         seed?.Invoke(this);
     }
@@ -42,7 +46,8 @@ public sealed class RouteApp : WebApplicationFactory<Program>
     {
         builder.UseSetting("ROUTE_DATA", DataDir);
         builder.UseSetting("ROUTE_WEB_ROOT", WebDir);
-        builder.UseSetting("ROUTE_ROOTS", $"Videos={Videos};Docs={Docs};Ro={Ro}:ro");
+        // The form personal-arr writes (YAML folded block): spaces after each ';', a trailing ';'.
+        builder.UseSetting("ROUTE_ROOTS", $"Videos={Videos}; Docs={Docs}; Ro={Ro}:ro; Secret Stuff={Secret}:hidden;");
         foreach (var (k, v) in _settings) builder.UseSetting(k, v);
     }
 
