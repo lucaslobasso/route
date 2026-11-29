@@ -89,8 +89,10 @@ export const ls = (path: string, opts: { sort?: SortKey; order?: SortOrder; hidd
 export const search = (path: string, q: string, limit = 200) => request<SearchResult>('GET', '/api/search', { params: { path, q, limit } })
 
 // File URLs (for <img>, <video>, <audio>, <a download>)
-export const fileUrl = (path: string, download = false) => url('/api/file', { path, download: download ? 1 : undefined })
-export const thumbUrl = (path: string, size: 256 | 512 = 256) => url('/api/thumb', { path, size })
+/** Dev mock mode (src/mock) swaps the file and thumbnail URLs for in-memory ones. Unset in production. */
+export const urlHooks: { file?: (path: string, download: boolean) => string | null; thumb?: (path: string, size: number) => string | null } = {}
+export const fileUrl = (path: string, download = false) => (urlHooks.file && urlHooks.file(path, download)) || url('/api/file', { path, download: download ? 1 : undefined })
+export const thumbUrl = (path: string, size: 256 | 512 = 256) => (urlHooks.thumb && urlHooks.thumb(path, size)) || url('/api/thumb', { path, size })
 export const zipUrl = (paths: string[]) => url('/api/zip', { path: paths })
 export const textFile = async (path: string): Promise<string> => {
   const res = await fetch(fileUrl(path), { credentials: 'include', headers: headers(false) })
