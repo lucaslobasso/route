@@ -5,7 +5,8 @@ e.g. `/Videos/OBS/2026-11-28 20-01-33.mkv`. The client never sees host paths. Er
 with 400 (bad input), 401 (auth), 403 (outside root / read-only), 404, 409 (conflict), 413 (too large), 422 (ffmpeg could not
 handle the file), 423 (locked out), 500, 501 (`no_ffmpeg`), 503 (`busy`). A 409 from a move/copy/restore with `conflict: "fail"`
 adds `conflicts: [...]`; a 409 from an upload chunk adds `offset` (the server's offset to resume from).
-Unknown query parameters are ignored (TV clients append `tt=<token>` to media URLs for TransitAuth).
+Unknown query parameters are ignored (TV clients append `tt=<token>` to media URLs for TransitAuth; the Hidden page appends
+`ht=<token>`, see "Hidden sources").
 
 Path rules (server `PathGuard`): no `..`/`.`/empty segments, no backslash, no NUL, no `.route-trash` segment (403), and the
 resolved path (symlinks/junctions followed) must stay inside its root (403). Root names match ignoring case. New names
@@ -27,11 +28,11 @@ A `tt` token is rejected on every write and under `/api/auth/*`. No / wrong cred
 - *open*: `GET /healthz` (→ `{ ok, version, ffmpeg }`), `/tv/*`, `POST /api/log`, static app files (the SPA shows the PIN screen itself)
 
 CORS (`/api` only): credentials allowed for the Tizen origin (`null` / `file://`), loopback dev servers and `ROUTE_CORS_ORIGINS`;
-allowed request headers: `X-Transit-Device`, `Content-Type`, `Range`, `If-None-Match`, `If-Modified-Since`, `If-Range` (preflights pass without auth, and a 401 still carries the CORS headers); exposed: `Content-Range`, `Accept-Ranges`,
+allowed request headers: `X-Transit-Device`, `Content-Type`, `Range`, `If-None-Match`, `If-Modified-Since`, `If-Range`, `X-Route-Hidden` (preflights pass without auth, and a 401 still carries the CORS headers); exposed: `Content-Range`, `Accept-Ranges`,
 `Content-Length`, `Content-Disposition`, `ETag`, `Last-Modified`. `/tv/*` is `Access-Control-Allow-Origin: *` + `no-cache`.
 
 ## Roots
-`GET /api/roots` → `[{ name: "Videos", writable: true, free: 123, total: 456 }]` (from `ROUTE_ROOTS`, see below, in that order; free/total in bytes, 0 when the folder is missing)
+`GET /api/roots` → `[{ name: "Videos", writable: true, free: 123, total: 456 }]` (from `ROUTE_ROOTS`, see below, in that order; free/total in bytes, 0 when the folder is missing). Hidden roots are never in it (see "Hidden sources").
 
 ## Listing
 `GET /api/ls?path=/Videos/OBS&sort=name|date|size|type&order=asc|desc&hidden=0|1` →
@@ -40,9 +41,9 @@ allowed request headers: `X-Transit-Device`, `Content-Type`, `Range`, `If-None-M
   { "name": "clip.mkv", "path": "/Videos/OBS/clip.mkv", "dir": false, "size": 1234, "mtime": "2026-11-28T20:01:33Z",
     "kind": "video|audio|image|text|pdf|archive|other", "ext": "mkv" } ] }
 ```
-Dirs first (in every sort order). Names sort naturally (`ep2` before `ep10`), ignoring case. `.route-trash` is always omitted, dotfiles unless hidden=1. `path=/` lists the roots as dirs (configured order). Folders have `kind: "other"`, `ext: ""`, `size: 0`. Kind comes from the extension
+Dirs first (in every sort order). Names sort naturally (`ep2` before `ep10`), ignoring case. `.route-trash` is always omitted, dotfiles unless hidden=1 (`hidden` here means dotfiles, not hidden sources). `path=/` lists the normal roots as dirs (configured order; never the hidden roots, even with a hidden token). Folders have `kind: "other"`, `ext: ""`, `size: 0`. Kind comes from the extension
 (video: mp4 m4v mov mkv webm avi ts m2ts flv wmv 3gp; audio: m4a mp3 aac wav flac ogg opus amr 3gpp wma; image: jpg jpeg png gif webp bmp heic heif avif tif tiff; text: txt md log json csv srt ass vtt xml yml yaml ini; pdf; archive: zip 7z rar tar gz).
-`GET /api/search?path=/Videos&q=obs&limit=200[&hidden=1]` → `{ entries, truncated }`, recursive case-insensitive name match (`path=/` = every root; limit ≤ 1000; links are listed but not followed).
+`GET /api/search?path=/Videos&q=obs&limit=200[&hidden=1]` → `{ entries, truncated }`, recursive case-insensitive name match (`path=/` = every normal root, never the hidden ones; a search scoped inside a hidden root needs the hidden token; limit ≤ 1000; links are listed but not followed).
 
 ## Files
 - `GET|HEAD /api/file?path=…[&download=1]`: raw bytes, Range + ETag + Last-Modified (304 on `If-None-Match`), correct Content-Type (mkv `video/x-matroska`, mov `video/quicktime`, m4a `audio/mp4`, heic `image/heic`, opus `audio/ogg`, amr `audio/amr`, 3gp `video/3gpp`, text types with `charset=utf-8`; `.html` is served as `text/plain`); `download=1` adds Content-Disposition attachment.
@@ -64,7 +65,35 @@ Dirs first (in every sort order). Names sort naturally (`ep2` before `ep10`), ig
 - `{ op: "delete", paths: [...] }` → `{ done, skipped: [], conflicts: [] }`; moves to `<root>/.route-trash/<id>/<name>`, recorded in SQLite
 - `{ op: "write", path, text }` → `{ path }` (text files ≤ 2 MB, for the text viewer's edit mode; text extensions only; creates or replaces atomically)
 
-Trash: `GET /api/trash` → `[{ id, name, originalPath, deletedAt, size, dir }]` (newest first); `POST /api/trash/restore { ids, conflict }` → `{ done, skipped, conflicts }` (conflict default `rename`; missing parent folders are recreated); `POST /api/trash/purge { ids? }` → 204 (no body / no ids = empty all). Items older than 30 days are purged hourly.
+Trash: `GET /api/trash` → `[{ id, name, originalPath, deletedAt, size, dir }]` (newest first); `POST /api/trash/restore { ids, conflict }` → `{ done, skipped, conflicts }` (conflict default `rename`; missing parent folders are recreated); `POST /api/trash/purge { ids? }` → 204 (no body / no ids = empty all). Items older than 30 days are purged hourly (hidden roots too). These cover the normal roots only: an id of a hidden root's item is treated like an unknown id (skipped by restore, left alone by purge); hidden items use `/api/hidden/trash*`.
+
+## Hidden sources
+Roots flagged `hidden` in `ROUTE_ROOTS` are reachable only with a **hidden token**, unlocked by a per-user **hidden PIN** (4-8 digits,
+separate from the transit PIN). Without a valid token every request that touches a path inside a hidden root answers **404** exactly like
+an unknown root (never 403: existence is not revealed): `ls`, `search` scoped inside one, `file` (GET/HEAD), `thumb`, `sprite`, `sprite.jpg`,
+`probe`, `stream`, `zip` (any path), `resume` (GET/PUT), `trim`, `rotate`, `ops` (mkdir/rename/write/delete, and move/copy when a source **or**
+the destination is hidden), `upload/init` into one and `PUT`/`finish`/`DELETE` of such an upload, and every `/api/hidden/*` route below except
+state/pin/unlock/lock. Hidden roots are never in `/api/roots`, `ls /`, `search path=/` or `/api/trash`.
+- Token: random 32 bytes (base64url), kept in server memory as `{ user, session, lastSeen }`; a restart locks everything. Send it as the header
+  `X-Route-Hidden: <token>` on fetches and as `?ht=<token>` on media URLs (`<img>`, `<video>`, `<audio>`, CSS backgrounds, zip links). It is
+  valid while `now - lastSeen < 15 min` and every use touches `lastSeen` (long video Range requests keep it alive); the client relocks
+  sooner on its own (leaving the page, background, 5 idle minutes). It is bound to the session that unlocked it (the cookie user, "device"
+  for device-key sessions, "local" with the gate off): another user's cookie cannot use it. An invalid / expired token is ignored (the
+  request is treated as having none). Responses to requests with a valid token are `Cache-Control: no-store`.
+- Whose PIN: a cookie session always uses its own transit user ("local" with the gate off) and ignores `name`. A device session (TV /
+  Windows, `X-Transit-Device`) has no user of its own: it names one with `name` (must be an existing transit user, matched ignoring case;
+  400 `name_required` / `unknown_user`). PINs are stored per user in `route.db` (PBKDF2-SHA256, 210k iterations, 16-byte salt,
+  constant-time compare).
+- `GET /api/hidden/state[?name=]` → `{ available: bool (any hidden roots), pinSet: bool (for the current user, or `name` on a device session; false
+  without one), unlocked: bool (this request carries a valid token), device: bool }`
+- `PUT /api/hidden/pin { current?, pin, name? }` → 204. Sets the PIN when none is set; changing it needs `current` (401 `wrong_pin`, counts
+  toward the lockout; 423 while locked out). 400 `bad_pin` unless 4-8 digits. 404 when there are no hidden roots.
+- `POST /api/hidden/unlock { pin, name? }` → `{ token, idleSeconds: 300 }`; 401 `wrong_pin`; 409 `pin_not_set`; 423 `{ error: "locked", message,
+  retryAfter }` (+ `Retry-After`) after 5 wrong PINs per (user, IP), for 60 s. 404 when there are no hidden roots.
+- `POST /api/hidden/lock` (token in the header) → 204 (always); the token stops working.
+- `GET /api/hidden/roots` → `[RootInfo]` of the hidden roots (configured order).
+- `GET /api/hidden/trash` → `[TrashItem]` of the hidden roots only; `POST /api/hidden/trash/restore { ids, conflict }` → `OpResult`;
+  `POST /api/hidden/trash/purge { ids? }` → 204 (no ids = empty the hidden roots' trash). Normal-root ids are unknown here.
 
 ## Upload (chunked, resumable)
 - `POST /api/upload/init { dir, name, size, conflict: "rename"|"overwrite"|"fail" }` → `{ id, offset }` (offset > 0 = resume an earlier upload with the same dir+name+size by the same user; conflict default `rename`; `fail` answers 409 right away when the name exists)
@@ -77,7 +106,10 @@ Trash: `GET /api/trash` → `[{ id, name, originalPath, deletedAt, size, dir }]`
 - `GET/PUT /api/state/{key}`: small per-user JSON blobs (allowlist: `settings`, `view`; ≤ 256 KB), as in Line.
 
 ## Config (env)
-- `ROUTE_ROOTS` = `Videos=/roots/Videos;Pictures=/roots/Pictures;Downloads=/roots/Downloads;Documents=/roots/Documents` (`name=containerPath[:ro]`)
+- `ROUTE_ROOTS` = `Videos=/roots/Videos;Pictures=/roots/Pictures;Downloads=/roots/Downloads;Documents=/roots/Documents` (`name=containerPath[:flag]...`,
+  flags `ro`, `rw`, `hidden` combinable in any order: `Archive=/roots/Archive:ro:hidden`). Whitespace around entries, names, paths and flags is
+  trimmed and empty entries are ignored (a YAML folded block: `Videos=/roots/Videos; NAS Videos=/roots/NAS Videos; Internal=/roots/Internal:hidden;`);
+  inner spaces stay. Names: valid file names without `/ \ : ; =` or control characters, unique ignoring case; paths absolute.
 - `ROUTE_DATA` = `/data` (`route.db`, `thumbs/`, `sprites/`, `uploads/`), `ROUTE_BIND` (default 127.0.0.1 outside a container, 0.0.0.0 inside), `ROUTE_PORT` 7338
 - `ROUTE_FFMPEG` / `ROUTE_FFPROBE` (default `ffmpeg` / `ffprobe` on PATH), `ROUTE_WEB_ROOT` (default `wwwroot` next to the binary), `ROUTE_CORS_ORIGINS` (extra origins, `;`-separated)
 - `TRANSIT_SECRET` (unset = gate off), `TRANSIT_DEVICE_KEY`, `TRANSIT_USERS` (= `/transit/users.json`, shared with the other transit apps): read by TransitAuth. Create the first user: `printf '1234\n' | docker exec -i route /app/route-server --transit-set-pin <name>`, or Settings > Account while there is none.

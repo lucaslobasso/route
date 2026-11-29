@@ -11,7 +11,7 @@ import { Icon } from '../transit/src/Icon'
 import {
   PAD_KEYS, PIN_INITIAL, PIN_MAX, canSubmit, dotCount, formatWait, initials, lockUntil, lockoutLeft, nearestBox, pinKey, pinReducer,
 } from '../transit/src/auth/pin'
-import { errorText } from '../components'
+import { errorText, sheetOpened } from '../components'
 
 export type HiddenPinMode = 'unlock' | 'set' | 'change'
 
@@ -66,7 +66,14 @@ export function HiddenPin(props: HiddenPinProps) {
   const [note, setNote] = useState<string | null>(null)
   const saved = useRef<{ current: string; next: string }>({ current: '', next: '' })
   const alive = useRef(true)
-  useEffect(() => () => { alive.current = false }, [])
+  useEffect(() => {
+    // Lift .app-stage above the nav while the keypad is up (as sheets do).
+    sheetOpened(1)
+    return () => {
+      alive.current = false
+      sheetOpened(-1)
+    }
+  }, [])
 
   // Device sessions: the user tiles (GET /api/auth/users).
   useEffect(() => {

@@ -7,10 +7,11 @@ A self-hosted file manager and media player for the phone, the PC and a Samsung 
 - **Opens what you have.** Images with zoom and swipe, text (editable), PDF, audio with a queue, and video with a full player: resume, seek thumbnails, gestures, audio track choice. Videos the browser cannot play (mkv, AC-3) are remuxed on the fly.
 - **Manages them too.** Upload (chunked, resumable), move, copy, rename, zip download, trim a video, rotate a photo or video. Deleted items go to a trash for 30 days.
 - **One sign-in for the family of apps.** A PIN gate shared with Terminal, Tube and Line.
+- **Hidden sources.** Mark a source `hidden` and it disappears from every list; it opens only from Settings behind a second, per-user PIN, and locks again when you leave, switch apps or stop using it for 5 minutes.
 
 > **Status: early version (v0.1.0).** Unit tests cover the logic and a headless browser run covers the sign-in, browsing and playback against the Docker image. The TV app builds but has not been run on a real TV. See [Status and limits](#status-and-limits).
 
-**[How it works](#how-it-works) · [Quick start](#quick-start) · [Sign-in](#sign-in) · [Windows client](#windows-client) · [Samsung TV](#samsung-tv) · [Development](#development) · [Layout](#project-layout) · [Status and limits](#status-and-limits)**
+**[How it works](#how-it-works) · [Quick start](#quick-start) · [Sources](#sources) · [Sign-in](#sign-in) · [Hidden files](#hidden-files) · [Windows client](#windows-client) · [Samsung TV](#samsung-tv) · [Development](#development) · [Layout](#project-layout) · [Status and limits](#status-and-limits)**
 
 The API contract is in [`docs/api.md`](docs/api.md).
 
@@ -24,7 +25,7 @@ The API contract is in [`docs/api.md`](docs/api.md).
 ```
 
 - **One origin.** Every client talks only to the Route server: the web app and `/api/*`.
-- **Roots.** The server only sees the folders listed in `ROUTE_ROOTS` (`Name=/path[:ro]`). Every client path goes through one guard that resolves links and refuses anything outside a root.
+- **Roots.** The server only sees the folders listed in `ROUTE_ROOTS` (`Name=/path[:ro][:hidden]`). Every client path goes through one guard that resolves links and refuses anything outside a root.
 - **Server:** a small .NET 11 Native AOT minimal API with SQLite and ffmpeg. **Client:** TypeScript and Preact, one codebase for the browser, Windows and the TV.
 
 ## Quick start
@@ -43,7 +44,7 @@ Open `http://<your-host>:7338`. Settings (environment of the container):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ROUTE_ROOTS` | the four standard folders under `/roots` | `Name=/container/path[:ro]`, semicolon-separated. `:ro` makes a root read-only. |
+| `ROUTE_ROOTS` | the four standard folders under `/roots` | `Name=/container/path[:flags]`, semicolon-separated. Flags in any order: `:ro` read-only, `:hidden` hidden source. See [Sources](#sources). |
 | `ROUTE_DATA` | `/data` | SQLite database, thumbnails, sprites, upload staging. |
 | `ROUTE_PORT` | `7338` | Listening port. |
 | `ROUTE_BIND` | loopback; `0.0.0.0` in a container | Address to bind. |
@@ -54,6 +55,28 @@ Open `http://<your-host>:7338`. Settings (environment of the container):
 
 Writes to a root need the bind mount to be writable for the container user. Outside a container the server binds `127.0.0.1` only.
 
+## Sources
+
+Every source is one folder mounted into the container plus one `ROUTE_ROOTS` entry naming it. Any number of sources works. Names may contain spaces (`NAS Videos`), but not `/ \ : ; =`. Flags go after the path, in any order: `ro` (read-only) and `hidden` (see [Hidden files](#hidden-files)).
+
+In the `personal-arr` stack, Route's sources live in the gitignored `compose.override.yaml`. To add a normal source and a hidden one:
+
+```yaml
+services:
+  route:
+    environment:
+      ROUTE_ROOTS: >
+        Videos=/roots/Videos;
+        NAS Videos=/roots/NAS Videos:ro;
+        Internal=/roots/Internal:hidden;
+    volumes:
+      - D:/Videos:/roots/Videos
+      - "//nas/videos:/roots/NAS Videos"
+      - D:/Private:/roots/Internal
+```
+
+The folded block (`>`) turns the line breaks into spaces; Route trims the spaces around each entry and ignores the trailing `;`. Then `docker compose up -d route`. A source whose folder is missing shows as empty and is logged at startup.
+
 ## Sign-in
 
 Route uses the shared transit PIN gate. It is off until the server has `TRANSIT_SECRET` and at least one user. Create the first user from the host (the PIN is read from stdin):
@@ -63,6 +86,16 @@ printf '1234\n' | docker exec -i route /app/route-server --transit-set-pin kai
 ```
 
 Or open **Settings > Account** while there are no users and add one there. The same users and PINs work in Terminal, Tube and Line when they share `/transit`. Five wrong PINs lock that name for a minute. **Settings > Account** also signs you out and manages the other users.
+
+## Hidden files
+
+A source with the `hidden` flag never shows in Files, Search, Recent or the trash, and the API answers as if it did not exist. To open it:
+
+1. **Settings > Hidden files.** The first time, choose a hidden PIN (4 to 8 digits, entered twice). Each user has their own, separate from the sign-in PIN. On the TV and in the Windows app, pick the user first.
+2. The **Hidden** page shows the hidden sources with the usual browser, viewers and players. Move and copy can also target normal folders.
+3. It locks again when you leave the page, when the app goes to the background, after 5 minutes without use (a playing video counts as use), or with **Lock**. A server restart locks it too.
+
+Five wrong hidden PINs lock that user out for a minute. **Settings > Change hidden PIN** needs the current one. Nothing from a hidden source is kept on the device: no Recent entries, no saved positions or folder settings in the browser, no offline cache, and the lock screen player says "Route" instead of the file name.
 
 ## Windows client
 

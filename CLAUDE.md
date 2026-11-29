@@ -10,6 +10,10 @@ Raw files only: no library, no metadata scraping.
   `src/files/` pure logic (kinds, sort, paths, selection, conflicts, trash, recent, upload queue, files-nav history), all unit tested.
   `src/player/video/` the video player overlay (gestures, seek queue, sprite thumbnails, keys; `dev/` harness). `src/viewers/` image / text / PDF viewers.
   `src/audio.ts` audio queue + resume; `src/uploads.ts` chunked uploads; `src/offline/` service worker registration (http(s) only).
+  `src/hidden/` hidden sources: `privacy.ts` (hidden root names in memory, filters keeping hidden paths out of Recent / Continue /
+  localStorage folder prefs / the Media Session title), `relock.ts` (pure relock state machine: leave, background, 5 idle min, playing
+  media counts), `session.ts` (holds the token, wires DOM events, cleans up on lock). `ui/hidden/` = `HiddenPin` (keypad from the transit
+  gate's pure `pin.ts` + `auth.css`) and `HiddenPage` (Files with its own `FilesNavigator` and `AppContext`).
   `src/ui/` app shell (`app.tsx`: connection gate, nav, key handling), `screens/` (Files, Recent, Search, Settings, Connect), `focus.ts` (d-pad navigation).
   `src/mock/` in-memory fake of the server for `npm run dev` with `?mock=1` (dev only).
 - `server/` `Route.Server` .NET 11 Native AOT (`route-server`), minimal APIs, source-generated JSON (`RouteJson` in `Models.cs`,
@@ -31,6 +35,13 @@ Raw files only: no library, no metadata scraping.
   `Jpeg.cs` lossless EXIF-orientation rotate; `Housekeeping.cs` hourly trash (30 days) + upload (24 h) cleanup; `RemoteLog.cs`
   (from Line: `POST /api/log` -> stdout `tvlog ...`, open).
 - `Auth.cs` only has `Auth.CurrentUser(ctx)` = `TransitAuth.CurrentUser(ctx) ?? "local"` (resume, state and upload sessions are keyed by it).
+- Hidden sources (`Hidden.cs`, docs/api.md "Hidden sources"): roots flagged `hidden` in `ROUTE_ROOTS` (`RootDef.Hidden`). The hidden-token middleware
+  (after `UseTransitAuth`) opens them for one request via `HiddenScope` (AsyncLocal, default closed). `PathGuard.Resolve(root, rel)` answers 404
+  ("no root named ...") for a hidden root outside that scope, so every endpoint is covered by the guard; `RequireReachable` does the same for
+  paths not resolved on disk (resume, upload put/finish/cancel by id). Listings use `guard.VisibleRoots`; `Ops.ListTrash/Restore/Purge` take a
+  `hidden` scope (`/api/hidden/trash*`). Tokens live in memory only (15 min idle backstop, bound to the unlocking session); hidden PINs are
+  per transit user in `hidden_pins` (PBKDF2 via `TransitAuth.HashPin`). Device sessions name the user (`name`). Tests: `HiddenTests.cs`; the test
+  fixture always has a hidden root `Secret Stuff` (with a space) so no other test can leak it.
 - Temp files in user folders are dotfiles: `.route-tmp-*` (write/trim/rotate), `.route-upload-*` (upload finish). Hidden by the
   dotfile rule; removed on failure.
 - Overwrite (ops, restore, upload) never destroys: the replaced item goes to the trash. Rotate also trashes the original.
@@ -67,6 +78,17 @@ fallback for older ffmpeg builds.
   `setMediaToken()` makes `fileUrl`, `thumbUrl`, `streamUrl`, `zipUrl`, `spriteImageUrl` and the sprite URL carry `?tt=`. The web (cookie) and
   Windows (host header) add no token. `src/api/route.test.ts` covers the URL building.
 - `SHELL_MIN` is 2 in `shells/tizen/assemble.mjs`: a TV without the device key is told to reinstall instead of failing with 401s.
+
+## Hidden files (client)
+- Settings shows **Hidden files** / **Change hidden PIN** rows when `GET /api/hidden/state` says `available`. Unlock → `hiddenSession.start(token)`
+  (sets `setHiddenToken`, loads `/api/hidden/roots`) → `app.openHidden()` mounts `HiddenPage` in `.app-stage` instead of the tabs.
+- While a token is set, `api/route.ts` sends `X-Route-Hidden` on every call and `ht=` on every media URL (`media()`), and reports 401/404 of
+  calls that carried it (`onHiddenProblem`): the session then asks `/api/hidden/state` and locks when the server forgot the token.
+- Lock (any reason) → `audio.close()` if the queue has hidden files, `uploads.drop(hidden)`, token dropped, in-memory prefs cleared,
+  `POST /api/hidden/lock`; `app.tsx` closes the page (Settings) and toasts the reason.
+- Privacy rules: no `addRecent` for hidden files (and `store.ts` strips hidden paths on load/save as a backstop), folder prefs of hidden paths in
+  memory only, `sw.js` never handles a URL with `ht=`, the Media Session title is "Route". Browser history gets one state-only entry for the page
+  (no paths). The move/copy picker inside the page offers hidden and normal roots (`AppCtx.pickRoots`). TV: read-only there too.
 
 ## Constraints
 - Tizen 5.0 = Chromium 63: build target es2017 for the Tizen bundle, no optional chaining/nullish in shipped code
