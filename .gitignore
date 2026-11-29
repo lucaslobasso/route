@@ -1,0 +1,7 @@
+.claude/
+node_modules/
+bin/
+obj/
+dist/
+dist-tizen/
+dist-windows/
