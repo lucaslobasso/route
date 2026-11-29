@@ -5,3 +5,4 @@ obj/
 dist/
 dist-tizen/
 dist-windows/
+server/Route.Server/data/

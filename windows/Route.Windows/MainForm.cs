@@ -15,7 +15,7 @@ public sealed class MainForm : Form
     public const string WindowTitle = "Route";
 
     // transit-ui tokens: --bg, --text, --muted, Route's --accent / --on-accent.
-    static readonly Color Bg = Color.FromArgb(0x0f, 0x0f, 0x0d);
+    static readonly Color Bg = Color.FromArgb(0x24, 0x1d, 0x22);
 
     readonly Settings settings;
     readonly WebView2 web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Bg };
@@ -211,9 +211,9 @@ public sealed class MainForm : Form
             ? ""
             : $"<pre>{WebUtility.HtmlEncode(detail)}</pre><button onclick=\"chrome.webview.postMessage('retry')\">Retry</button>";
         return "<!doctype html><html><head><meta charset=utf-8><title>Route</title><style>"
-            + "body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#201f1c;color:#f5f4dc;font:15px 'Segoe UI',sans-serif}"
-            + "div{max-width:640px;padding:24px}h1{font-size:22px;margin:0 0 12px}pre{white-space:pre-wrap;color:#918f7d;font:13px Consolas,monospace;max-height:50vh;overflow:auto}"
-            + "button{margin-top:12px;padding:8px 20px;border:0;border-radius:18px;background:#b36bd0;color:#120716;font:600 14px 'Segoe UI';cursor:pointer}"
-            + "</style></head><body>" + WindowChrome.PageCaption(WindowTitle, "#f5f4dc", "#918f7d", "#d9534f") + $"<div><h1>{WebUtility.HtmlEncode(title)}</h1>{body}</div></body></html>";
+            + "body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#241d22;color:#f1e9ee;font:15px 'Segoe UI',sans-serif}"
+            + "div{max-width:640px;padding:24px}h1{font-size:22px;margin:0 0 12px}pre{white-space:pre-wrap;color:#a5989f;font:13px Consolas,monospace;max-height:50vh;overflow:auto}"
+            + "button{margin-top:12px;padding:8px 20px;border:0;border-radius:18px;background:#c98bc0;color:#1f0f1c;font:600 14px 'Segoe UI';cursor:pointer}"
+            + "</style></head><body>" + WindowChrome.PageCaption(WindowTitle, "#f1e9ee", "#a5989f", "#d9534f") + $"<div><h1>{WebUtility.HtmlEncode(title)}</h1>{body}</div></body></html>";
     }
 }
