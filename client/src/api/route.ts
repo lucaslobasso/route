@@ -2,14 +2,16 @@
 // base URL (same origin on web/Windows, typed address on Tizen) and the device header stay in one place.
 
 import type {
-  AuthState, Conflict, Entry, Listing, OpResult, Probe, Resume, Root, SearchResult, SortKey, SortOrder, Sprite, TrashItem,
+  Conflict, Entry, Listing, OpResult, Probe, Resume, Root, SearchResult, SortKey, SortOrder, Sprite, TrashItem,
 } from './types'
 import { ApiError } from './types'
+import { authCredentials, authHeaders, notifyUnauthorized, withMediaToken } from '../ui/transit/src/auth/auth'
 
 export const DEFAULT_PORT = 7338
 
 let base = ''
 let deviceKey: string | null = null
+let mediaToken: string | null = null
 
 /** '' = same origin. Tizen sets the saved server address here. */
 export function setBase(url: string): void {
@@ -22,6 +24,18 @@ export function getBase(): string {
 export function setDeviceKey(key: string | null): void {
   deviceKey = key
 }
+export function getDeviceKey(): string | null {
+  return deviceKey
+}
+/**
+ * Tizen: <img>, <video>, <audio> and CSS backgrounds send no header and file:// keeps no cookie, so every
+ * media URL below carries a media token (?tt=, kept fresh by ui/media-token.tsx). Null on the web
+ * (cookie) and in the Windows app (the host adds the device header to every request).
+ */
+export function setMediaToken(token: string | null): void {
+  mediaToken = token
+}
+const media = (u: string): string => withMediaToken(u, mediaToken)
 
 export function url(path: string, params?: Record<string, string | number | boolean | undefined | (string | undefined)[]>): string {
   let u = base + path
@@ -39,23 +53,20 @@ export function url(path: string, params?: Record<string, string | number | bool
 }
 
 function headers(json: boolean): Record<string, string> {
-  const h: Record<string, string> = {}
+  const h: Record<string, string> = authHeaders(deviceKey)
   if (json) h['Content-Type'] = 'application/json'
-  if (deviceKey) h['X-Transit-Device'] = deviceKey
   return h
 }
 
-/** Called on every 401 so the app can show the PIN screen. */
-let onUnauthorized: (() => void) | null = null
-export function setUnauthorizedHandler(fn: (() => void) | null): void {
-  onUnauthorized = fn
+/** fetch init shared by every API call: the device header, and credentials 'omit' with a device key (CORS from file://). */
+function init(json = false): { credentials: 'include' | 'omit'; headers: Record<string, string> } {
+  return { credentials: authCredentials(deviceKey), headers: headers(json) }
 }
 
 async function request<T>(method: string, path: string, opts: { params?: Parameters<typeof url>[1]; body?: unknown; raw?: BodyInit } = {}): Promise<T> {
   const res = await fetch(url(path, opts.params), {
     method,
-    credentials: 'include',
-    headers: headers(opts.body !== undefined),
+    ...init(opts.body !== undefined),
     body: opts.raw !== undefined ? opts.raw : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   })
   if (res.status === 204) return undefined as T
@@ -69,18 +80,12 @@ async function request<T>(method: string, path: string, opts: { params?: Paramet
     }
   }
   if (!res.ok) {
-    if (res.status === 401 && onUnauthorized) onUnauthorized()
+    if (res.status === 401) notifyUnauthorized() // the PIN gate checks again and shows the PIN screen
     const d = (data && typeof data === 'object' ? data : {}) as { error?: string; message?: string }
     throw new ApiError(res.status, d.error || 'http_' + res.status, d.message || res.statusText, data)
   }
   return data as T
 }
-
-// Auth
-export const authState = () => request<AuthState>('GET', '/api/auth/state')
-export const authUsers = () => request<{ name: string }[]>('GET', '/api/auth/users')
-export const login = (name: string, pin: string) => request<void>('POST', '/api/auth/login', { body: { name, pin } })
-export const logout = () => request<void>('POST', '/api/auth/logout')
 
 // Browse
 export const roots = () => request<Root[]>('GET', '/api/roots')
@@ -91,11 +96,12 @@ export const search = (path: string, q: string, limit = 200) => request<SearchRe
 // File URLs (for <img>, <video>, <audio>, <a download>)
 /** Dev mock mode (src/mock) swaps the file and thumbnail URLs for in-memory ones. Unset in production. */
 export const urlHooks: { file?: (path: string, download: boolean) => string | null; thumb?: (path: string, size: number) => string | null } = {}
-export const fileUrl = (path: string, download = false) => (urlHooks.file && urlHooks.file(path, download)) || url('/api/file', { path, download: download ? 1 : undefined })
-export const thumbUrl = (path: string, size: 256 | 512 = 256) => (urlHooks.thumb && urlHooks.thumb(path, size)) || url('/api/thumb', { path, size })
-export const zipUrl = (paths: string[]) => url('/api/zip', { path: paths })
+export const fileUrl = (path: string, download = false) => (urlHooks.file && urlHooks.file(path, download)) || media(url('/api/file', { path, download: download ? 1 : undefined }))
+export const thumbUrl = (path: string, size: 256 | 512 = 256) => (urlHooks.thumb && urlHooks.thumb(path, size)) || media(url('/api/thumb', { path, size }))
+export const zipUrl = (paths: string[]) => media(url('/api/zip', { path: paths }))
 export const textFile = async (path: string): Promise<string> => {
-  const res = await fetch(fileUrl(path), { credentials: 'include', headers: headers(false) })
+  const res = await fetch(fileUrl(path), init())
+  if (res.status === 401) notifyUnauthorized()
   if (!res.ok) throw new ApiError(res.status, 'http_' + res.status, res.statusText)
   return res.text()
 }
@@ -103,16 +109,17 @@ export const textFile = async (path: string): Promise<string> => {
 // Media
 export const probe = (path: string) => request<Probe>('GET', '/api/probe', { params: { path } })
 export const streamUrl = (path: string, opts: { client: 'web' | 'tizen'; audio?: number; start?: number }) =>
-  url('/api/stream', { path, client: opts.client, audio: opts.audio, start: opts.start ? Math.floor(opts.start) : undefined })
+  media(url('/api/stream', { path, client: opts.client, audio: opts.audio, start: opts.start ? Math.floor(opts.start) : undefined }))
 /** null while the sprite is still being generated (202). */
 export const sprite = async (path: string): Promise<Sprite | null> => {
-  const res = await fetch(url('/api/sprite', { path }), { credentials: 'include', headers: headers(false) })
+  const res = await fetch(url('/api/sprite', { path }), init())
   if (res.status === 202) return null
+  if (res.status === 401) notifyUnauthorized()
   if (!res.ok) throw new ApiError(res.status, 'http_' + res.status, res.statusText)
   const s = (await res.json()) as Sprite
-  return { ...s, url: s.url.charAt(0) === '/' ? base + s.url : s.url }
+  return { ...s, url: media(s.url.charAt(0) === '/' ? base + s.url : s.url) }
 }
-export const spriteImageUrl = (path: string) => url('/api/sprite.jpg', { path })
+export const spriteImageUrl = (path: string) => media(url('/api/sprite.jpg', { path }))
 export const trim = (path: string, start: number, end: number, name?: string) =>
   request<{ path: string }>('POST', '/api/trim', { body: { path, start, end, name } })
 export const rotate = (path: string, degrees: 90 | 180 | 270) => request<void>('POST', '/api/rotate', { body: { path, degrees } })

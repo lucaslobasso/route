@@ -17,13 +17,15 @@ import { canWrite as canWriteIn } from '../files/roots'
 import { sortEntries } from '../files/sort'
 import { actionFor, exitApp, isTizen, registerRemoteKeys, webviewBridge } from '../platform'
 import type { Action } from '../platform'
-import { loadDeviceKey, loadFolderPrefs, loadRecent, loadServer, loadViewSettings, saveRecent, saveServer, saveViewSettings } from '../store'
+import { loadFolderPrefs, loadRecent, loadServer, loadViewSettings, saveRecent, saveServer, saveViewSettings } from '../store'
 import type { ViewSettings } from '../store'
 import { normalizeServer, originBase } from '../server'
-import { MENU_EVENT, Toast, errorText } from './components'
+import { MENU_EVENT, Toast } from './components'
 import { currentScope, ensureFocus, focusEl, focused, focusFirst, isShown, move, popScope, pushScope } from './focus'
 import { LongPress } from './longpress'
 import { AuthGate } from './auth-gate'
+import { MediaTokenHost } from './media-token'
+import { currentDeviceKey } from '../device-key'
 import { AudioSheet, MiniPlayer } from './audio-ui'
 import { FileInfoSheet } from './info-sheet'
 import { UploadPanel } from './upload-ui'
@@ -450,7 +452,7 @@ function Main(props: { server: string; setServer(url: string | null): void }) {
     <Ctx.Provider value={ctx}>
       <div class={'app-shell' + (immersive ? ' nav-off' : '') + (audioOn && !immersive ? ' has-player' : '')}>
         <ShellNav
-          brand={{ name: 'Route', glyph: 'folder' }}
+          brand={{ name: 'Route', glyph: 'brand-route' }}
           items={navTabs.items}
           footerItems={navTabs.foot}
           barOrder={barOrder(navTabs)}
@@ -482,7 +484,8 @@ export function App() {
     return saved != null ? saved : originBase(location.protocol)
   })
   setBase(server || '')
-  setDeviceKey(loadDeviceKey())
+  const deviceKey = currentDeviceKey()
+  setDeviceKey(deviceKey)
 
   // TV diagnostics go to the Route server's log (transit-ui shell/remote-log.ts); off without a server.
   useEffect(() => {
@@ -516,9 +519,11 @@ export function App() {
       {server == null ? (
         <Connect initial="" onDone={(url) => setServer(url)} onRetry={() => undefined} />
       ) : (
-        <AuthGate key={server} server={server}
-          unreachable={(error, retry) => <Connect initial={server} error={errorText(error)} onRetry={retry} onDone={(url) => setServer(url)} />}>
-          <Main server={server} setServer={setServer} />
+        <AuthGate key={server} server={server} deviceKey={deviceKey}
+          unreachable={(retry) => <Connect initial={server} error="The server did not answer" onRetry={retry} onDone={(url) => setServer(url)} />}>
+          <MediaTokenHost server={server} deviceKey={deviceKey}>
+            <Main server={server} setServer={setServer} />
+          </MediaTokenHost>
         </AuthGate>
       )}
       <WindowControls webview={webviewBridge} hidden={false} />

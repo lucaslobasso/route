@@ -44,10 +44,6 @@ public sealed record ProbeResult(double Duration, string Container,
 
 public sealed record SpriteInfo(string Url, double Interval, int Cols, int Rows, int Width, int Height, int Count);
 
-public sealed record AuthState(bool Required, bool SignedIn,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name, bool Device);
-public sealed record AuthUser(string Name);
-
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(ApiError))]
 [JsonSerializable(typeof(ConflictError))]
@@ -72,8 +68,6 @@ public sealed record AuthUser(string Name);
 [JsonSerializable(typeof(ProbeResult))]
 [JsonSerializable(typeof(SpriteInfo))]
 [JsonSerializable(typeof(PendingResponse))]
-[JsonSerializable(typeof(AuthState))]
-[JsonSerializable(typeof(List<AuthUser>))]
 internal sealed partial class RouteJson : JsonSerializerContext;
 
 public sealed record PendingResponse(bool Pending);

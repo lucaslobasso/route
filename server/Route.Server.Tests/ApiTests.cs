@@ -277,13 +277,14 @@ public sealed class ApiTests : IDisposable
     }
 
     [Fact]
-    public async Task Auth_stub_says_no_sign_in_needed()
+    public async Task Gate_off_without_a_secret_lets_everything_in()
     {
         var s = await (await _http.GetAsync("/api/auth/state")).Json();
         Assert.False(s.GetProperty("required").GetBoolean());
         Assert.False(s.GetProperty("signedIn").GetBoolean());
         Assert.False(s.GetProperty("device").GetBoolean());
         Assert.Equal(0, (await (await _http.GetAsync("/api/auth/users")).Json()).GetArrayLength());
+        Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/api/roots")).StatusCode);
     }
 
     [Fact]

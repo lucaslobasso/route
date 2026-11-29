@@ -77,13 +77,6 @@ export interface TrashItem {
   dir: boolean
 }
 
-export interface AuthState {
-  required: boolean
-  signedIn: boolean
-  name?: string
-  device: boolean
-}
-
 export class ApiError extends Error {
   constructor(
     public status: number,

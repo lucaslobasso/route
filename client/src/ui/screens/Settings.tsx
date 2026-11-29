@@ -7,6 +7,8 @@ import { isTizen, isWindowsApp } from '../../platform'
 import { BUILD, VERSION } from '../../version'
 import { loadDeviceKey, saveDeviceKey } from '../../store'
 import { setDeviceKey } from '../../api/route'
+import { currentDeviceKey } from '../../device-key'
+import { deviceKey as shellDeviceKey } from '../transit/src/shell/shell'
 import { useApp, useKeys } from '../app'
 import type { IconName } from '../components'
 import { Button, Choice, Header, Icon, Row, TextField, Toggle } from '../components'
@@ -124,7 +126,7 @@ function ServerSection() {
   }
   const saveKey = () => {
     saveDeviceKey(key.trim() || null)
-    setDeviceKey(key.trim() || null)
+    setDeviceKey(currentDeviceKey())
     toast(key.trim() ? 'Device key saved' : 'Device key removed')
   }
   return (
@@ -139,7 +141,7 @@ function ServerSection() {
           {server && !isTizen ? <Button onClick={() => setServer(null)}>Use this page's server</Button> : null}
         </div>
       ) : <p class="hint">The Windows app's server is set next to the app.</p>}
-      {isTizen || isWindowsApp ? (
+      {(isTizen || isWindowsApp) && !shellDeviceKey() ? (
         <div>
           <h3 class="sheet-section">Device key</h3>
           <p class="hint">Installed apps skip the PIN with the server's device key.</p>

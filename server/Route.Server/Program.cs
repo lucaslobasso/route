@@ -3,6 +3,9 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Net.Http.Headers;
 using Route.Server;
+using Transit;
+
+if (TransitAuth.RunCli(args)) return;
 
 var builder = WebApplication.CreateSlimBuilder(args);
 var opts = RouteSettings.From(builder.Configuration);
@@ -20,6 +23,15 @@ builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 8 * 1024 * 1
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.TypeInfoResolverChain.Insert(0, RouteJson.Default));
 builder.Services.AddCors();
+// The shared transit PIN gate (Transit/TransitAuth.cs, synced from transit-ui). Env TRANSIT_SECRET / TRANSIT_DEVICE_KEY /
+// TRANSIT_USERS; configuration (env, appsettings, test settings) overrides the options' own environment read.
+builder.Services.AddTransitAuth(o =>
+{
+    o.AppName = "Route";
+    if (builder.Configuration["TRANSIT_SECRET"] is { Length: > 0 } secret) o.Secret = secret;
+    if (builder.Configuration["TRANSIT_DEVICE_KEY"] is { Length: > 0 } dk) o.DeviceKey = dk;
+    if (builder.Configuration["TRANSIT_USERS"] is { Length: > 0 } users) o.UsersPath = users;
+});
 builder.Services.AddSingleton(opts);
 builder.Services.AddSingleton(new PathGuard(opts.Roots));
 builder.Services.AddSingleton(new Store(opts.DataDir));
@@ -84,9 +96,12 @@ app.UseWhen(ctx => ctx.Request.Path.StartsWithSegments("/api"), b => b.UseCors(p
     .SetIsOriginAllowed(origin => CorsRules.Allowed(origin, opts.CorsOrigins))
     .AllowCredentials()
     .AllowAnyMethod()
-    .WithHeaders("X-Transit-Device", "Range", "Content-Type", "If-None-Match", "If-Modified-Since", "If-Range")
+    .WithTransitHeaders("If-None-Match", "If-Modified-Since", "If-Range")
     .WithExposedHeaders("Content-Range", "Accept-Ranges", "Content-Length", "Content-Disposition", "ETag", "Last-Modified")
     .SetPreflightMaxAge(TimeSpan.FromHours(1))));
+
+// The PIN gate: after CORS (preflights and 401s keep their CORS headers), before static files and the endpoints.
+app.UseTransitAuth();
 
 if (webFound)
 {
@@ -110,17 +125,15 @@ if (webFound)
     });
 }
 
-// TEMPORARY until TransitAuth is synced in (Auth.cs): no gate.
-app.UsePassThroughAuth();
-
 static IResult Json<T>(T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type, int status = 200) => Results.Json(value, type, statusCode: status);
+
+app.MapTransitAuth();
 
 app.MapGet("/healthz", () => Json(new Health(true, RouteSettings.Version, media.Ff.Available), RouteJson.Default.Health));
 
 var api = app.MapGroup("/api");
 // TV diagnostics (RemoteLog.cs): open, like /tv.
 api.MapRemoteLog();
-api.MapAuthStub();
 
 // ---- browse ----
 api.MapGet("/roots", () => Json(files.RootInfos(), RouteJson.Default.ListRootInfo));

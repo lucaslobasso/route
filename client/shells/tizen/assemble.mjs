@@ -20,7 +20,7 @@ const tvDir = join(root, 'dist-tizen', 'tv')
 // The oldest shell (boot.js SHELL_VERSION) this UI runs on. Raise it to SHELL_VERSION only when
 // the UI starts to need something a new shell brings (a loader API, a config.xml privilege):
 // older installs are then told to reinstall instead of being offered the update.
-const SHELL_MIN = 1
+const SHELL_MIN = 2
 
 // ---- Pattern lists: extend here ---------------------------------------------------------
 const JS_FORBIDDEN = [

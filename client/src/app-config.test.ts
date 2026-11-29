@@ -16,7 +16,7 @@ describe('app-config', () => {
     const mod: { exports: { SHELL_VERSION: number; appConfig(c: unknown): unknown } | null } = { exports: null }
     new Function('module', text)(mod)
     const core = mod.exports!
-    expect(core.SHELL_VERSION).toBe(1)
+    expect(core.SHELL_VERSION).toBe(2)
     expect(core.appConfig(config)).toEqual({ id: 'route', dbName: 'route-ui', stateKey: 'route.shell' })
   })
 })

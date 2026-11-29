@@ -1,59 +1,25 @@
-// The sign-in gate. `authState()` decides: when the server wants a PIN and this is neither a
-// signed-in browser nor a device client, the PIN screen replaces the app. PinGatePlaceholder is
-// a stand-in: the shared transit PinGate arrives with the next transit-ui sync and replaces it
-// here (this file is the only place that knows about it).
+// The sign-in gate: transit-ui's shared PIN gate (ui/transit/src/auth). useAuthGate() asks GET /api/auth/state;
+// the app shows when no PIN is required, the user is signed in or this is a device client (TV / Windows host).
+// Otherwise the full-screen PinGate. A 401 from the API layer (api/route.ts -> notifyUnauthorized) checks again.
+// A state request that fails shows Route's own connect screen (Tizen: the address screen) instead of the app.
 
-import { useEffect, useRef, useState } from 'preact/hooks'
 import type { ComponentChildren } from 'preact'
-import { authState, setUnauthorizedHandler } from '../api/route'
-import { needsPin } from '../auth'
-import { ScreenFrame } from './app'
-import { Message, Spinner } from './components'
-
-type Gate = { kind: 'loading' } | { kind: 'ok' } | { kind: 'pin' } | { kind: 'down'; error: unknown }
-
-export function PinGatePlaceholder(props: { onRetry: () => void }) {
-  return (
-    <ScreenFrame active class="connect">
-      <div class="connect-box">
-        <Message icon="user" title="PIN required" text="This server asks for a PIN. The sign-in screen is not part of this build yet." onRetry={props.onRetry} first />
-      </div>
-    </ScreenFrame>
-  )
-}
+import { useAuthGate } from './transit/src/auth/gate'
+import { PinGate } from './transit/src/auth/PinGate'
+import './transit/src/auth/auth.css'
+import { Spinner } from './components'
 
 export function AuthGate(props: {
   server: string
+  deviceKey: string | null
   children: ComponentChildren
-  /** Rendered when the server cannot be reached (Tizen: the address screen). */
-  unreachable: (error: unknown, retry: () => void) => ComponentChildren
+  /** Rendered when the server cannot be reached. */
+  unreachable: (retry: () => void) => ComponentChildren
 }) {
-  const [gate, setGate] = useState<Gate>({ kind: 'loading' })
-  const live = useRef(true)
-  const check = () => {
-    authState().then(
-      (s) => { if (live.current) setGate(needsPin(s) ? { kind: 'pin' } : { kind: 'ok' }) },
-      (error) => { if (live.current) setGate({ kind: 'down', error }) },
-    )
-  }
-  useEffect(() => {
-    live.current = true
-    // Any 401 later on (cookie expired, PIN changed) shows the PIN screen again.
-    setUnauthorizedHandler(() => check())
-    check()
-    return () => {
-      live.current = false
-      setUnauthorizedHandler(null)
-    }
-  }, [props.server])
-
-  if (gate.kind === 'ok') return <>{props.children}</>
-  if (gate.kind === 'pin') return <PinGatePlaceholder onRetry={check} />
-  if (gate.kind === 'down') {
-    return (
-      <>{props.unreachable(gate.error, () => { setGate({ kind: 'loading' }); check() })}</>
-    )
-  }
-  return <div class="boot"><Spinner /></div>
+  const gate = useAuthGate(props.server, { deviceKey: props.deviceKey })
+  if (gate.view === 'loading') return <div class="boot"><Spinner /></div>
+  if (gate.view === 'gate') return <PinGate client={gate.client} onSignedIn={gate.recheck} appName="Route" glyph="brand-route" />
+  // 'open' with no state at all: the state request failed.
+  if (!gate.state) return <>{props.unreachable(gate.recheck)}</>
+  return <>{props.children}</>
 }
-

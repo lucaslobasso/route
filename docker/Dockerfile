@@ -9,10 +9,12 @@ WORKDIR /src/client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci
 COPY client/ ./
+# transit:verify also checks the synced TransitAuth.cs (hash list in client/src/ui/transit/transit.json).
+COPY server/Route.Server/Transit/ /src/server/Route.Server/Transit/
 # The build has no .git: pass the short commit hash so Settings > About shows it (client/build-info.ts); unset shows "dev".
 ARG ROUTE_COMMIT=
 ENV ROUTE_COMMIT=$ROUTE_COMMIT
-RUN npm run build && npm run build:tizen
+RUN npm run transit:verify && npm run build && npm run build:tizen
 
 # 2. Server, Native AOT (musl)
 FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine AS server
@@ -31,16 +33,18 @@ RUN case "$TARGETARCH" in \
 FROM mcr.microsoft.com/dotnet/runtime-deps:11.0-alpine AS runtime-base
 RUN apk add --no-cache ffmpeg \
  && addgroup -S route && adduser -S -G route -H -s /sbin/nologin route \
- && mkdir -p /data /roots && chown route:route /data /roots
+ && mkdir -p /data /roots /transit && chown route:route /data /roots /transit
 WORKDIR /app
 # The binary plus the native SQLite library (libe_sqlite3.so) published next to it.
 COPY --from=server /out/ ./
 # ASPNETCORE_HTTP_PORTS cleared: the server binds ROUTE_BIND:ROUTE_PORT itself (no "overriding HTTP_PORTS" warning).
+ENV TRANSIT_USERS=/transit/users.json
 ENV ROUTE_PORT=7338 ROUTE_DATA=/data ROUTE_WEB_ROOT=/app/wwwroot ASPNETCORE_HTTP_PORTS= \
     ROUTE_ROOTS="Videos=/roots/Videos;Pictures=/roots/Pictures;Downloads=/roots/Downloads;Documents=/roots/Documents"
 # Writes to the roots need the bind mounts to be writable for this user (compose may set `user:` to the host owner).
 USER route
 VOLUME /data
+VOLUME /transit
 EXPOSE 7338
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD sh -c 'wget -q -O /dev/null "http://127.0.0.1:${ROUTE_PORT}/healthz"' || exit 1
