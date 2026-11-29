@@ -1,0 +1,9 @@
+# BuildKit reads this for docker/Dockerfile (context = repo root).
+.git
+.claude
+**/node_modules
+**/bin
+**/obj
+client/dist
+client/dist-tizen
+client/dist-windows

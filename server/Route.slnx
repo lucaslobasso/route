@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Route.Server.Tests/Route.Server.Tests.csproj" />
+  <Project Path="Route.Server/Route.Server.csproj" />
+</Solution>

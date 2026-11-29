@@ -1,0 +1,7 @@
+{
+  "id": "route",
+  "name": "Route",
+  "storagePrefix": "route.",
+  "tokenHeader": null,
+  "wgtName": "Route.wgt"
+}
