@@ -271,6 +271,12 @@ public class ProbeTests
         Assert.Equal("12.5", tv[tv.IndexOf("-ss") + 1]);
 
         Assert.Equal(400, Assert.Throws<RouteException>(() => Media.StreamArgs("/x", p, "web", 7, 0)).Status);
+
+        // AC-3 copied for Tizen: the moov waits for the first fragment (dac3 needs packet data).
+        var ac3 = p with { Audio = [new ProbeAudio(1, "ac3", 6, null)] };
+        var t = Media.StreamArgs("/x/b.mkv", ac3, "tizen", null, 0);
+        Assert.Equal(["-c:a", "copy"], t.SkipWhile(a => a != "-c:a").Take(2));
+        Assert.Equal("frag_keyframe+empty_moov+default_base_moof+delay_moov", t[t.IndexOf("-movflags") + 1]);
     }
 
     [Fact]

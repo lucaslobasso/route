@@ -180,13 +180,19 @@ public sealed class Media(Ffmpeg ff, Ops ops, PathGuard guard)
             args.AddRange(["-c:v", "copy"]);
             if (probe.Video.Codec == "hevc") args.AddRange(["-tag:v", "hvc1"]);
         }
+        var flags = "frag_keyframe+empty_moov+default_base_moof";
         if (a is not null)
         {
             var ok = client == "tizen" ? TizenAudio : WebAudio;
-            if (ok.Contains(a.Codec)) args.AddRange(["-c:a", "copy"]);
+            if (ok.Contains(a.Codec))
+            {
+                args.AddRange(["-c:a", "copy"]);
+                // AC-3/E-AC-3 need packet data for their sample entry (dac3/dec3): write the moov with the first fragment.
+                if (a.Codec is "ac3" or "eac3") flags += "+delay_moov";
+            }
             else args.AddRange(["-c:a", "aac", "-b:a", "192k", "-ac", "2"]);
         }
-        args.AddRange(["-sn", "-dn", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]);
+        args.AddRange(["-sn", "-dn", "-movflags", flags, "-f", "mp4", "pipe:1"]);
         return args;
     }
 
