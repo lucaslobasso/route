@@ -3,6 +3,7 @@
 //    Never the cached page while online: after a deploy it names hashed files that are gone (blank page).
 //  - app files (same-origin static files): stale-while-revalidate, so the app opens offline
 //  - everything else (the API, files, thumbnails, streams): the network, untouched. No offline downloads.
+//    Anything carrying a hidden token (?ht=, hidden sources) is never cached, wherever it points.
 // The shell cache is per build: the build stamps BUILD (src/offline/sw-version.ts), so a deploy
 // ships a new sw.js, and activating it deletes the shell caches of older builds.
 var BUILD = '__ROUTE_BUILD__'
@@ -14,12 +15,19 @@ function staleCaches(names, current) {
   return names.filter(function (n) { return n.indexOf(SHELL_PREFIX) === 0 && n !== current })
 }
 
+/** True for a query string with a hidden token (ht=...). */
+function hasHiddenToken(search) {
+  return /(^\?|[?&])ht=/.test(search || '')
+}
+
 /**
  * 'page' (network first, cached index offline), 'shell' (stale-while-revalidate)
- * or 'network' (do not intercept). `mode` is the request mode ('navigate' for page loads).
+ * or 'network' (do not intercept). `mode` is the request mode ('navigate' for page loads),
+ * `search` the query string.
  */
-function classify(pathname, method, sameOrigin, mode) {
+function classify(pathname, method, sameOrigin, mode, search) {
   if (method !== 'GET' || !sameOrigin) return 'network'
+  if (hasHiddenToken(search)) return 'network'
   if (/^\/(api|tv)\//.test(pathname)) return 'network'
   if (mode === 'navigate') return 'page'
   return 'shell'
@@ -75,7 +83,7 @@ if (typeof self !== 'undefined' && self.addEventListener && typeof Response !== 
   self.addEventListener('fetch', function (e) {
     var req = e.request
     var url = new URL(req.url)
-    var kind = classify(url.pathname, req.method, url.origin === self.location.origin, req.mode)
+    var kind = classify(url.pathname, req.method, url.origin === self.location.origin, req.mode, url.search)
     if (kind === 'page') e.respondWith(networkFirst(req))
     else if (kind === 'shell') e.respondWith(staleWhileRevalidate(req))
   })

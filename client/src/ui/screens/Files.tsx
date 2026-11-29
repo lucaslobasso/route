@@ -3,7 +3,7 @@
 // pull to refresh. On the TV it only browses.
 
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'preact/hooks'
-import { copy, ls, mkdir, move, remove, rename, restore, trash } from '../../api/route'
+import { copy, hiddenRestore, hiddenTrash, ls, mkdir, move, remove, rename, restore, trash } from '../../api/route'
 import type { Entry } from '../../api/types'
 import { withConflicts } from '../../files/conflict'
 import { plural } from '../../files/format'
@@ -149,10 +149,13 @@ export function FilesScreen(props: { active: boolean }) {
       app.toast('Moved ' + plural(paths.length, 'item') + ' to trash', {
         label: 'Undo',
         onClick: () => {
-          trash().then((items) => {
+          // The Hidden page's deletes land in the hidden trash.
+          const list = app.hidden ? hiddenTrash : trash
+          const back = app.hidden ? hiddenRestore : restore
+          list().then((items) => {
             const ids = matchTrash(items, paths).map((t) => t.id)
             if (!ids.length) return
-            return withConflicts((c) => restore(ids, c), askConflict).then((r) => { if (r !== null) app.toast('Restored'); app.changed() })
+            return withConflicts((c) => back(ids, c), askConflict).then((r) => { if (r !== null) app.toast('Restored'); app.changed() })
           }).then(undefined, fail)
         },
       })
@@ -283,7 +286,7 @@ export function FilesScreen(props: { active: boolean }) {
           <>
             <div class="crumb-row">
               {snap.canBack ? <Button class="btn-icon btn-ghost crumb-back" icon="chevron-left" label="Back" onClick={() => app.files.back()} /> : null}
-              <Breadcrumb path={path} onGo={(p) => app.files.go(p)} />
+              <Breadcrumb path={path} onGo={(p) => app.files.go(p)} rootLabel={app.hidden ? 'Hidden' : undefined} />
             </div>
             {atRoots ? null : (
               <div class="files-tools">
@@ -294,7 +297,7 @@ export function FilesScreen(props: { active: boolean }) {
                 </Button>
                 {prefs.hidden ? <span class="badge badge-scrim">Hidden shown</span> : null}
                 <div class="tools-fill" />
-                <Button class="btn-icon btn-ghost" icon="search" label="Search" onClick={() => app.nav.tab('search')} />
+                {app.hidden ? null : <Button class="btn-icon btn-ghost" icon="search" label="Search" onClick={() => app.nav.tab('search')} />}
                 {canEdit ? <Button class="new-btn" primary icon="plus" onClick={() => setSheet('new')}>New</Button> : null}
               </div>
             )}
@@ -309,7 +312,7 @@ export function FilesScreen(props: { active: boolean }) {
         {atRoots ? (
           app.roots.length
             ? <RootCards roots={app.roots} onOpen={(r) => app.files.go('/' + r.name)} />
-            : app.rootsReady ? <Message icon="folder" title="No folders" text="The server has no roots configured." /> : <Spinner />
+            : app.rootsReady ? <Message icon="folder" title="No folders" text={app.hidden ? 'The server has no hidden sources.' : 'The server has no roots configured.'} /> : <Spinner />
         ) : entries ? (
           entries.length ? (
             <>

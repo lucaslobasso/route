@@ -13,6 +13,8 @@ import type { HistoryPort, NavSnapshot } from '../files/files-nav'
 import { viewerKind, siblingsOf } from '../files/kinds'
 import { parentPath } from '../files/paths'
 import { addRecent } from '../files/recent'
+import { hiddenSession } from '../hidden/session'
+import { lockMessage } from '../hidden/relock'
 import { canWrite as canWriteIn } from '../files/roots'
 import { sortEntries } from '../files/sort'
 import { actionFor, exitApp, isTizen, registerRemoteKeys, webviewBridge } from '../platform'
@@ -28,6 +30,7 @@ import { MediaTokenHost } from './media-token'
 import { currentDeviceKey } from '../device-key'
 import { AudioSheet, MiniPlayer } from './audio-ui'
 import { FileInfoSheet } from './info-sheet'
+import { HiddenPage } from './hidden/HiddenPage'
 import { UploadPanel } from './upload-ui'
 import { ViewerHost } from './viewer-host'
 import { Connect } from './screens/Connect'
@@ -77,9 +80,17 @@ export interface AppCtx {
   openEntry(e: Entry, list?: Entry[]): void
   openFolder(path: string): void
   showInfo(entries: Entry[]): void
+  /** Opens the Hidden page (after hidden/session.ts got a token). */
+  openHidden(): void
+  /** True inside the Hidden page's context. */
+  hidden?: boolean
+  /** Roots the move / copy picker offers at "/" (the Hidden page adds the normal roots to its own). */
+  pickRoots?: Root[]
 }
 
 const Ctx = createContext<AppCtx | null>(null)
+/** The Hidden page provides its own context (hidden/HiddenPage.tsx). */
+export const AppContext = Ctx
 
 export function useApp(): AppCtx {
   const c = useContext(Ctx)
@@ -316,6 +327,9 @@ function Main(props: { server: string; setServer(url: string | null): void }) {
   const [rootsReady, setRootsReady] = useState(false)
   const [rev, setRev] = useState(0)
   const [infoFor, setInfoFor] = useState<Entry[] | null>(null)
+  // The Hidden page's own navigator while it is open (no browser history: hidden paths never reach it).
+  const [hiddenNav, setHiddenNav] = useState<FilesNavigator | null>(null)
+  const [hiddenViewer, setHiddenViewer] = useState(false)
   const [toastMsg, setToastMsg] = useState<{ text: string; n: number; action?: ToastAction } | null>(null)
   const toastTimer = useRef(0)
 
@@ -325,6 +339,25 @@ function Main(props: { server: string; setServer(url: string | null): void }) {
     toastTimer.current = window.setTimeout(() => setToastMsg(null), action ? 7000 : 3500)
   }
   useEffect(() => () => window.clearTimeout(toastTimer.current), [])
+
+  // The session locked (leave, background, idle, server, Lock): close the page; Settings is where it was opened.
+  useEffect(() => hiddenSession.subscribe(() => {
+    const st = hiddenSession.get()
+    if (st.unlocked) return
+    setHiddenNav(null)
+    setHiddenViewer(false)
+    if (st.reason !== 'leave') setTab('settings')
+    const msg = lockMessage(st.reason)
+    if (msg) toast(msg)
+  }), [])
+  useEffect(() => {
+    if (!hiddenNav) return
+    const upd = () => setHiddenViewer(!!hiddenNav.get().viewer)
+    upd()
+    return hiddenNav.subscribe(upd)
+  }, [hiddenNav])
+  // Never leave a hidden session behind (hot reload, server switch).
+  useEffect(() => () => { if (hiddenSession.get().unlocked) hiddenSession.leave() }, [])
 
   const reloadRoots = () => { fetchRoots().then((r) => { setRootList(r); setRootsReady(true) }, () => setRootsReady(true)) }
   useEffect(reloadRoots, [rev])
@@ -341,6 +374,7 @@ function Main(props: { server: string; setServer(url: string | null): void }) {
   }, [files])
 
   const selectTab = (t: Tab) => {
+    if (hiddenSession.get().unlocked) hiddenSession.leave()
     if (files.get().viewer) files.closeViewer()
     setTab(t)
   }
@@ -355,7 +389,7 @@ function Main(props: { server: string; setServer(url: string | null): void }) {
       openFolder(e.path)
       return
     }
-    saveRecent(addRecent(loadRecent(), e, Date.now()))
+    saveRecent(addRecent(loadRecent(), e, Date.now())) // store.ts drops hidden paths
     const kind = viewerKind(e)
     if (kind === 'info') {
       setInfoFor([e])
@@ -380,7 +414,7 @@ function Main(props: { server: string; setServer(url: string | null): void }) {
 
   // Back: close the viewer, go up a folder, or return from another tab to Files.
   useKeys((a) => {
-    if (a !== 'back') return false
+    if (a !== 'back' || hiddenNav) return false // the Hidden page handles its own Back
     if (tab !== 'files') {
       setTab('files')
       return true
@@ -404,6 +438,10 @@ function Main(props: { server: string; setServer(url: string | null): void }) {
   const status: NavStatus = { online: netOnline, text: netOnline ? 'Server online' : 'Server offline' }
 
   const onTab = (id: string, info: { reselect: boolean }) => {
+    if (hiddenNav) {
+      selectTab(id as Tab) // leaving the Hidden page locks it
+      return
+    }
     if (!info.reselect) {
       selectTab(id as Tab)
       return
@@ -442,9 +480,13 @@ function Main(props: { server: string; setServer(url: string | null): void }) {
     openEntry,
     openFolder,
     showInfo: setInfoFor,
+    openHidden: () => {
+      if (files.get().viewer) files.closeViewer()
+      setHiddenNav(new FilesNavigator('/', null))
+    },
   }
   const navTabs = navItems()
-  const immersive = !!snap.viewer
+  const immersive = !!snap.viewer || (!!hiddenNav && hiddenViewer)
   const [audioOn, setAudioOn] = useState(audio.get().queue.length > 0)
   useEffect(() => audio.subscribe(() => setAudioOn(audio.get().queue.length > 0)), [])
 
@@ -462,7 +504,8 @@ function Main(props: { server: string; setServer(url: string | null): void }) {
           variant="glass"
         />
         <div class="app-stage">
-          <TabsRoot active={!snap.viewer} tab={tab} />
+          <TabsRoot active={!snap.viewer && !hiddenNav} tab={tab} />
+          {hiddenNav ? <HiddenPage nav={hiddenNav} /> : null}
         </div>
         {audioOn && !immersive ? <MiniPlayer /> : null}
         <AudioSheet />

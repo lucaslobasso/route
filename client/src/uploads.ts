@@ -86,6 +86,19 @@ class UploadRunner {
     this.dispatch({ type: 'clear' })
   }
 
+  /** Cancels and forgets every item whose target folder matches (hidden uploads on relock: no names left in the panel). */
+  drop(match: (dir: string) => boolean): void {
+    const ids = this.s.items.filter((i) => match(i.dir) || match(i.baseDir)).map((i) => i.id)
+    if (!ids.length) return
+    for (const id of ids) {
+      const sig = this.signals[id]
+      if (sig) sig.aborted = true
+      delete this.files[id]
+      delete this.ready[id]
+    }
+    this.dispatch({ type: 'drop', ids })
+  }
+
   private pump(): void {
     for (const item of nextToStart(this.s, 1)) {
       if (this.running >= 1) return
