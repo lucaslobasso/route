@@ -9,8 +9,10 @@ WORKDIR /src/client
 COPY client/package.json client/package-lock.json ./
 RUN npm ci
 COPY client/ ./
-# transit:verify also checks the synced TransitAuth.cs (hash list in client/src/ui/transit/transit.json).
+# transit:verify also checks the synced files outside client/ (hash list in client/src/ui/transit/transit.json):
+# the server's TransitAuth.cs and the Windows app's icons.
 COPY server/Route.Server/Transit/ /src/server/Route.Server/Transit/
+COPY windows/Route.Windows/route.ico windows/Route.Windows/tray.ico windows/Route.Windows/tray-16.png windows/Route.Windows/tray-20.png windows/Route.Windows/tray-24.png windows/Route.Windows/tray-32.png /src/windows/Route.Windows/
 # The build has no .git: pass the short commit hash so Settings > About shows it (client/build-info.ts); unset shows "dev".
 ARG ROUTE_COMMIT=
 ENV ROUTE_COMMIT=$ROUTE_COMMIT

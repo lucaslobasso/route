@@ -12,20 +12,22 @@ resolved path (symlinks/junctions followed) must stay inside its root (403). Roo
 (rename, mkdir, upload, trim) must be valid file names: no `/ \ < > : " | ? *`, NUL or control characters, not `.`/`..`,
 no trailing dot or space, no Windows reserved names (CON, NUL, COM1, ...), at most 255 UTF-8 bytes.
 
-## Auth (shared transit PIN gate, see transit-ui `server/TransitAuth.cs`)
-Every `/api/*` route except those marked *open* needs either a valid `transit_session` cookie or the header
-`X-Transit-Device: <TRANSIT_DEVICE_KEY>` (installed Windows/Tizen clients). Until TransitAuth is synced in, the server
-uses a pass-through gate (dev only): `server/Route.Server/Auth.cs` answers `auth/state` with `{required:false,signedIn:false,device:false}`
-and `auth/users` with `[]`; the other auth endpoints do not exist yet.
+## Auth (shared transit PIN gate, see transit-ui `server/TransitAuth.cs`, vendored at `server/Route.Server/Transit/`)
+The gate is off until the server has `TRANSIT_SECRET` and at least one user (then every request passes and the user is "local").
+With it on, every `/api/*` route except those marked *open* needs a valid `transit_session` cookie, the header
+`X-Transit-Device: <TRANSIT_DEVICE_KEY>` (installed Windows / Tizen clients; user "device"), or, on GET / HEAD only, a media token
+`?tt=<token>` from `GET /api/auth/token` (12 h; for `<img>` / `<video>` / `<audio>` / CSS backgrounds on the TV, which send no header).
+A `tt` token is rejected on every write and under `/api/auth/*`. No / wrong credentials: 401 `{ error }`.
 - *open* `GET /api/auth/state` → `{ required: bool, signedIn: bool, name?: string, device: bool }`
 - *open* `GET /api/auth/users` → `[{ "name": "kaiman" }]` (names only, for the PIN screen tiles)
 - *open* `POST /api/auth/login` `{ name, pin }` → 204 + `Set-Cookie: transit_session=…; HttpOnly; SameSite=Lax; Path=/; Max-Age=34560000`; 401 wrong PIN; 423 `{ retryAfter }` after 5 fails (60 s, per user+IP)
 - `POST /api/auth/logout` → 204, clears the cookie
+- `GET /api/auth/token` → `{ token, expires }` (unix seconds): a media token for the caller (cookie or device header)
 - `GET /api/auth/admin/users`, `POST /api/auth/admin/users { name, pin, jellyfinUser? }`, `PUT /api/auth/admin/users/{name} { pin?, jellyfinUser? }`, `DELETE …/{name}`: user management (any signed-in user; the device key cannot manage users)
 - *open*: `GET /healthz` (→ `{ ok, version, ffmpeg }`), `/tv/*`, `POST /api/log`, static app files (the SPA shows the PIN screen itself)
 
 CORS (`/api` only): credentials allowed for the Tizen origin (`null` / `file://`), loopback dev servers and `ROUTE_CORS_ORIGINS`;
-allowed request headers include `X-Transit-Device`, `Range`, `Content-Type`; exposed: `Content-Range`, `Accept-Ranges`,
+allowed request headers: `X-Transit-Device`, `Content-Type`, `Range`, `If-None-Match`, `If-Modified-Since`, `If-Range` (preflights pass without auth, and a 401 still carries the CORS headers); exposed: `Content-Range`, `Accept-Ranges`,
 `Content-Length`, `Content-Disposition`, `ETag`, `Last-Modified`. `/tv/*` is `Access-Control-Allow-Origin: *` + `no-cache`.
 
 ## Roots
@@ -78,4 +80,4 @@ Trash: `GET /api/trash` → `[{ id, name, originalPath, deletedAt, size, dir }]`
 - `ROUTE_ROOTS` = `Videos=/roots/Videos;Pictures=/roots/Pictures;Downloads=/roots/Downloads;Documents=/roots/Documents` (`name=containerPath[:ro]`)
 - `ROUTE_DATA` = `/data` (`route.db`, `thumbs/`, `sprites/`, `uploads/`), `ROUTE_BIND` (default 127.0.0.1 outside a container, 0.0.0.0 inside), `ROUTE_PORT` 7338
 - `ROUTE_FFMPEG` / `ROUTE_FFPROBE` (default `ffmpeg` / `ffprobe` on PATH), `ROUTE_WEB_ROOT` (default `wwwroot` next to the binary), `ROUTE_CORS_ORIGINS` (extra origins, `;`-separated)
-- `TRANSIT_SECRET`, `TRANSIT_DEVICE_KEY`, `TRANSIT_USERS` (= `/transit/users.json`): read by TransitAuth.
+- `TRANSIT_SECRET` (unset = gate off), `TRANSIT_DEVICE_KEY`, `TRANSIT_USERS` (= `/transit/users.json`, shared with the other transit apps): read by TransitAuth. Create the first user: `printf '1234\n' | docker exec -i route /app/route-server --transit-set-pin <name>`, or Settings > Account while there is none.
