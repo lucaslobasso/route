@@ -7,6 +7,7 @@ import { parseRepeat } from './files/audio-logic'
 import type { RepeatMode } from './files/audio-logic'
 import { sanitizeRecent } from './files/recent'
 import type { RecentItem, ResumeMap } from './files/recent'
+import { isHiddenPath, memoryGet, memorySet, stripHiddenRecent, stripHiddenResume } from './hidden/privacy'
 
 const PREFIX = 'route.'
 
@@ -57,23 +58,27 @@ export function loadViewSettings(): ViewSettings {
 }
 export const saveViewSettings = (v: ViewSettings): void => saveJson('view', v)
 
-/** Prefs of one folder; folders never customised follow the view settings. */
+/** Prefs of one folder; folders never customised follow the view settings. Hidden folders: memory only. */
 export function loadFolderPrefs(path: string, v: ViewSettings): FolderPrefs {
   const base: FolderPrefs = { ...DEFAULT_PREFS, view: v.defaultView, hidden: v.showHidden }
-  return parsePrefs(loadJson<unknown>('folder.' + path), base)
+  return parsePrefs(isHiddenPath(path) ? memoryGet('folder.' + path) : loadJson<unknown>('folder.' + path), base)
 }
-export const saveFolderPrefs = (path: string, p: FolderPrefs): void => saveJson('folder.' + path, p)
+export const saveFolderPrefs = (path: string, p: FolderPrefs): void => {
+  if (isHiddenPath(path)) memorySet('folder.' + path, p)
+  else saveJson('folder.' + path, p)
+}
 
 // ---- recent files, local resume positions ---------------------------------------------
 
-export const loadRecent = (): RecentItem[] => sanitizeRecent(loadJson<unknown>('recent'))
-export const saveRecent = (l: RecentItem[]): void => saveJson('recent', l)
+// Hidden files never get here (privacy.ts filters on both ways, in case one slipped through).
+export const loadRecent = (): RecentItem[] => stripHiddenRecent(sanitizeRecent(loadJson<unknown>('recent')))
+export const saveRecent = (l: RecentItem[]): void => saveJson('recent', stripHiddenRecent(l))
 
 export function loadResumeMap(): ResumeMap {
   const r = loadJson<ResumeMap>('resume')
-  return r && typeof r === 'object' ? r : {}
+  return r && typeof r === 'object' ? stripHiddenResume(r) : {}
 }
-export const saveResumeMap = (m: ResumeMap): void => saveJson('resume', m)
+export const saveResumeMap = (m: ResumeMap): void => saveJson('resume', stripHiddenResume(m))
 
 // ---- audio ------------------------------------------------------------------------------
 

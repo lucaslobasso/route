@@ -1,10 +1,40 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { fileUrl, setBase, setDeviceKey, setMediaToken, spriteImageUrl, streamUrl, thumbUrl, zipUrl } from './route'
+import {
+  fileUrl, setBase, setDeviceKey, setHiddenToken, setMediaToken, spriteImageUrl, streamUrl, thumbUrl, withHiddenToken, zipUrl,
+} from './route'
 
 afterEach(() => {
   setBase('')
   setDeviceKey(null)
   setMediaToken(null)
+  setHiddenToken(null)
+})
+
+describe('hidden token on media URLs', () => {
+  it('adds ?ht= to every media URL while the Hidden page is unlocked, and nothing after', () => {
+    setHiddenToken('tok-_A')
+    const ht = 'ht=tok-_A'
+    expect(fileUrl('/Secret Stuff/a b.jpg')).toBe('/api/file?path=%2FSecret%20Stuff%2Fa%20b.jpg&' + ht)
+    expect(fileUrl('/Secret Stuff/a.jpg', true)).toBe('/api/file?path=%2FSecret%20Stuff%2Fa.jpg&download=1&' + ht)
+    expect(thumbUrl('/Secret Stuff/a.jpg', 512)).toBe('/api/thumb?path=%2FSecret%20Stuff%2Fa.jpg&size=512&' + ht)
+    expect(zipUrl(['/Secret Stuff/x'])).toBe('/api/zip?path=%2FSecret%20Stuff%2Fx&' + ht)
+    expect(streamUrl('/Secret Stuff/v.mkv', { client: 'web' })).toBe('/api/stream?path=%2FSecret%20Stuff%2Fv.mkv&client=web&' + ht)
+    expect(spriteImageUrl('/Secret Stuff/v.mp4')).toBe('/api/sprite.jpg?path=%2FSecret%20Stuff%2Fv.mp4&' + ht)
+    setHiddenToken(null)
+    expect(fileUrl('/Videos/a.jpg')).toBe('/api/file?path=%2FVideos%2Fa.jpg')
+  })
+
+  it('goes after the TV media token', () => {
+    setMediaToken('m')
+    setHiddenToken('h+/')
+    expect(thumbUrl('/S/a.jpg')).toBe('/api/thumb?path=%2FS%2Fa.jpg&size=256&tt=m&ht=h%2B%2F')
+  })
+
+  it('withHiddenToken is a no-op without a token', () => {
+    expect(withHiddenToken('/x', null)).toBe('/x')
+    expect(withHiddenToken('/x', 'a')).toBe('/x?ht=a')
+    expect(withHiddenToken('/x?y=1', 'a')).toBe('/x?y=1&ht=a')
+  })
 })
 
 describe('media URLs', () => {

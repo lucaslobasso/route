@@ -2,7 +2,7 @@
 // base URL (same origin on web/Windows, typed address on Tizen) and the device header stay in one place.
 
 import type {
-  Conflict, Entry, Listing, OpResult, Probe, Resume, Root, SearchResult, SortKey, SortOrder, Sprite, TrashItem,
+  Conflict, Entry, HiddenState, Listing, OpResult, Probe, Resume, Root, SearchResult, SortKey, SortOrder, Sprite, TrashItem,
 } from './types'
 import { ApiError } from './types'
 import { authCredentials, authHeaders, notifyUnauthorized, withMediaToken } from '../ui/transit/src/auth/auth'
@@ -12,6 +12,7 @@ export const DEFAULT_PORT = 7338
 let base = ''
 let deviceKey: string | null = null
 let mediaToken: string | null = null
+let hiddenToken: string | null = null
 
 /** '' = same origin. Tizen sets the saved server address here. */
 export function setBase(url: string): void {
@@ -35,7 +36,40 @@ export function getDeviceKey(): string | null {
 export function setMediaToken(token: string | null): void {
   mediaToken = token
 }
-const media = (u: string): string => withMediaToken(u, mediaToken)
+
+/** Header and query names of the hidden token (docs/api.md "Hidden sources"). */
+export const HIDDEN_HEADER = 'X-Route-Hidden'
+export const HIDDEN_QUERY = 'ht'
+
+/**
+ * The hidden token while the Hidden page is unlocked (hidden/session.ts), else null. With it, every API
+ * call sends X-Route-Hidden and every media URL carries ?ht= (img / video / audio / CSS backgrounds /
+ * zip links send no header).
+ */
+export function setHiddenToken(token: string | null): void {
+  hiddenToken = token
+}
+export function getHiddenToken(): string | null {
+  return hiddenToken
+}
+
+/** `url` with ?ht=<token> appended (unchanged without a token). */
+export function withHiddenToken(u: string, token: string | null | undefined): string {
+  if (!token) return u
+  return u + (u.indexOf('?') >= 0 ? '&' : '?') + HIDDEN_QUERY + '=' + encodeURIComponent(token)
+}
+
+type HiddenProblem = (status: number) => void
+let hiddenProblem: HiddenProblem | null = null
+/** Called with the status when a call that carried the hidden token got 401 / 404 (the session checks whether it is still unlocked). */
+export function onHiddenProblem(fn: HiddenProblem | null): void {
+  hiddenProblem = fn
+}
+function reportHidden(sent: string | null, status: number): void {
+  if (sent && (status === 401 || status === 404) && hiddenProblem) hiddenProblem(status)
+}
+
+const media = (u: string): string => withHiddenToken(withMediaToken(u, mediaToken), hiddenToken)
 
 export function url(path: string, params?: Record<string, string | number | boolean | undefined | (string | undefined)[]>): string {
   let u = base + path
@@ -52,23 +86,28 @@ export function url(path: string, params?: Record<string, string | number | bool
   return u
 }
 
-function headers(json: boolean): Record<string, string> {
+function headers(json: boolean, hidden: string | null): Record<string, string> {
   const h: Record<string, string> = authHeaders(deviceKey)
   if (json) h['Content-Type'] = 'application/json'
+  if (hidden) h[HIDDEN_HEADER] = hidden
   return h
 }
 
 /** fetch init shared by every API call: the device header, and credentials 'omit' with a device key (CORS from file://). */
-function init(json = false): { credentials: 'include' | 'omit'; headers: Record<string, string> } {
-  return { credentials: authCredentials(deviceKey), headers: headers(json) }
+function init(json = false, hidden: string | null = hiddenToken): { credentials: 'include' | 'omit'; headers: Record<string, string> } {
+  return { credentials: authCredentials(deviceKey), headers: headers(json, hidden) }
 }
 
-async function request<T>(method: string, path: string, opts: { params?: Parameters<typeof url>[1]; body?: unknown; raw?: BodyInit } = {}): Promise<T> {
+interface RequestOpts { params?: Parameters<typeof url>[1]; body?: unknown; raw?: BodyInit; hidden?: string | null }
+
+async function request<T>(method: string, path: string, opts: RequestOpts = {}): Promise<T> {
+  const sent = opts.hidden !== undefined ? opts.hidden : hiddenToken
   const res = await fetch(url(path, opts.params), {
     method,
-    ...init(opts.body !== undefined),
+    ...init(opts.body !== undefined, sent),
     body: opts.raw !== undefined ? opts.raw : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   })
+  reportHidden(sent, res.status)
   if (res.status === 204) return undefined as T
   const text = await res.text()
   let data: unknown = undefined
@@ -80,8 +119,9 @@ async function request<T>(method: string, path: string, opts: { params?: Paramet
     }
   }
   if (!res.ok) {
-    if (res.status === 401) notifyUnauthorized() // the PIN gate checks again and shows the PIN screen
     const d = (data && typeof data === 'object' ? data : {}) as { error?: string; message?: string }
+    // The PIN gate checks again and shows the PIN screen (a wrong hidden PIN is not a sign-in problem).
+    if (res.status === 401 && d.error !== 'wrong_pin') notifyUnauthorized()
     throw new ApiError(res.status, d.error || 'http_' + res.status, d.message || res.statusText, data)
   }
   return data as T
@@ -100,7 +140,9 @@ export const fileUrl = (path: string, download = false) => (urlHooks.file && url
 export const thumbUrl = (path: string, size: 256 | 512 = 256) => (urlHooks.thumb && urlHooks.thumb(path, size)) || media(url('/api/thumb', { path, size }))
 export const zipUrl = (paths: string[]) => media(url('/api/zip', { path: paths }))
 export const textFile = async (path: string): Promise<string> => {
+  const sent = hiddenToken
   const res = await fetch(fileUrl(path), init())
+  reportHidden(sent, res.status)
   if (res.status === 401) notifyUnauthorized()
   if (!res.ok) throw new ApiError(res.status, 'http_' + res.status, res.statusText)
   return res.text()
@@ -112,7 +154,9 @@ export const streamUrl = (path: string, opts: { client: 'web' | 'tizen'; audio?:
   media(url('/api/stream', { path, client: opts.client, audio: opts.audio, start: opts.start ? Math.floor(opts.start) : undefined }))
 /** null while the sprite is still being generated (202). */
 export const sprite = async (path: string): Promise<Sprite | null> => {
+  const sent = hiddenToken
   const res = await fetch(url('/api/sprite', { path }), init())
+  reportHidden(sent, res.status)
   if (res.status === 202) return null
   if (res.status === 401) notifyUnauthorized()
   if (!res.ok) throw new ApiError(res.status, 'http_' + res.status, res.statusText)
@@ -148,6 +192,21 @@ export const writeText = (path: string, text: string) => request<void>('POST', '
 export const trash = () => request<TrashItem[]>('GET', '/api/trash')
 export const restore = (ids: string[], conflict: Conflict = 'rename') => request<OpResult>('POST', '/api/trash/restore', { body: { ids, conflict } })
 export const purge = (ids?: string[]) => request<void>('POST', '/api/trash/purge', { body: { ids } })
+
+// Hidden sources (docs/api.md "Hidden sources"). `name` = the transit user, for device sessions only.
+export const authUsers = () => request<{ name: string }[]>('GET', '/api/auth/users', { hidden: null })
+export const hiddenState = (name?: string) => request<HiddenState>('GET', '/api/hidden/state', { params: { name } })
+export const setHiddenPin = (pin: string, current?: string, name?: string) =>
+  request<void>('PUT', '/api/hidden/pin', { body: { pin, current, name }, hidden: null })
+export const unlockHidden = (pin: string, name?: string) =>
+  request<{ token: string; idleSeconds: number }>('POST', '/api/hidden/unlock', { body: { pin, name }, hidden: null })
+/** Ends a token on the server (the token is passed explicitly: the client may already have dropped it). */
+export const lockHidden = (token: string) => request<void>('POST', '/api/hidden/lock', { hidden: token })
+export const hiddenRoots = () => request<Root[]>('GET', '/api/hidden/roots')
+export const hiddenTrash = () => request<TrashItem[]>('GET', '/api/hidden/trash')
+export const hiddenRestore = (ids: string[], conflict: Conflict = 'rename') =>
+  request<OpResult>('POST', '/api/hidden/trash/restore', { body: { ids, conflict } })
+export const hiddenPurge = (ids?: string[]) => request<void>('POST', '/api/hidden/trash/purge', { body: { ids } })
 
 // Upload (chunked, resumable)
 export const CHUNK = 8 * 1024 * 1024

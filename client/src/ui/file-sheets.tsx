@@ -116,7 +116,7 @@ export function FolderPicker(props: {
   const [rev, setRev] = useState(0)
   const [naming, setNaming] = useState(false)
   const folders = useAsync(async () => {
-    if (dir === '/') return app.roots.filter((r) => r.writable).map((r) => ({ name: r.name, path: '/' + r.name }))
+    if (dir === '/') return (app.pickRoots || app.roots).filter((r) => r.writable).map((r) => ({ name: r.name, path: '/' + r.name }))
     const l = await ls(dir, { sort: 'name', order: 'asc' })
     return l.entries.filter((e) => e.dir && props.paths.indexOf(e.path) < 0).map((e) => ({ name: e.name, path: e.path }))
   }, [dir, rev])

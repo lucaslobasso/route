@@ -87,3 +87,11 @@ export class ApiError extends Error {
     super(message)
   }
 }
+
+/** GET /api/hidden/state. `device`: a TV / Windows session, which names the user for the hidden PIN. */
+export interface HiddenState {
+  available: boolean
+  pinSet: boolean
+  unlocked: boolean
+  device: boolean
+}

@@ -105,8 +105,9 @@ export function FileCard(props: ItemProps) {
 
 // ---- breadcrumb ------------------------------------------------------------------------
 
-export function Breadcrumb(props: { path: string; onGo: (path: string) => void }) {
+export function Breadcrumb(props: { path: string; onGo: (path: string) => void; rootLabel?: string }) {
   const list = crumbs(props.path)
+  if (props.rootLabel) list[0] = { name: props.rootLabel, path: '/' }
   const ref = useRef<HTMLDivElement>(null)
   // The current folder (the last crumb) stays in view.
   useLayoutEffect(() => {

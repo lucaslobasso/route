@@ -35,6 +35,8 @@ export type QueueAction =
   | { type: 'cancel'; id: number }
   | { type: 'retry'; id: number }
   | { type: 'clear' }
+  /** Removes items outright, whatever their state (hidden uploads when the Hidden page locks). */
+  | { type: 'drop'; ids: number[] }
 
 function patch(s: QueueState, id: number, f: (i: UploadItem) => UploadItem): QueueState {
   return { ...s, items: s.items.map((i) => (i.id === id ? f(i) : i)) }
@@ -62,6 +64,8 @@ export function queueReducer(s: QueueState, a: QueueAction): QueueState {
       return patch(s, a.id, (i) => (i.state === 'error' || i.state === 'cancelled' ? { ...i, state: 'queued', error: undefined } : i))
     case 'clear':
       return { ...s, items: s.items.filter((i) => i.state === 'queued' || i.state === 'uploading') }
+    case 'drop':
+      return { ...s, items: s.items.filter((i) => a.ids.indexOf(i.id) < 0) }
   }
 }
 

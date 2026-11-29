@@ -14,15 +14,25 @@ import { useConflictAsk } from '../file-sheets'
 
 type Pending = { kind: 'forever'; item: TrashItem } | { kind: 'empty' } | null
 
-export function TrashSection() {
+/** The trash endpoints: the normal ones, or the hidden page's /api/hidden/trash*. */
+export interface TrashApi {
+  list: () => Promise<TrashItem[]>
+  restore: typeof restore
+  purge: typeof purge
+}
+
+const NORMAL: TrashApi = { list: trash, restore, purge }
+
+export function TrashSection(props: { api?: TrashApi }) {
   const app = useApp()
-  const list = useAsync(() => trash(), [app.rev])
+  const api = props.api || NORMAL
+  const list = useAsync(() => api.list(), [app.rev])
   const [pending, setPending] = useState<Pending>(null)
   const [ask, conflictNode] = useConflictAsk()
   const fail = (e: unknown) => app.toast(errorText(e))
 
   const doRestore = (item: TrashItem) => {
-    withConflicts((c) => restore([item.id], c), ask).then((r) => {
+    withConflicts((c) => api.restore([item.id], c), ask).then((r) => {
       if (r === null) return
       app.toast('Restored ' + item.name)
       app.changed()
@@ -33,7 +43,7 @@ export function TrashSection() {
     const p = pending
     setPending(null)
     if (!p) return
-    purge(p.kind === 'forever' ? [p.item.id] : undefined).then(() => { list.reload(); app.toast(p.kind === 'empty' ? 'Trash emptied' : 'Deleted for good') }, fail)
+    api.purge(p.kind === 'forever' ? [p.item.id] : undefined).then(() => { list.reload(); app.toast(p.kind === 'empty' ? 'Trash emptied' : 'Deleted for good') }, fail)
   }
   return (
     <div>

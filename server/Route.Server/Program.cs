@@ -44,13 +44,14 @@ builder.Services.AddSingleton<Thumbs>();
 builder.Services.AddSingleton<Sprites>();
 builder.Services.AddSingleton(_ => new RemoteLog());
 builder.Services.AddSingleton<Housekeeping>();
+builder.Services.AddSingleton<Hidden>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Housekeeping>());
 
 var app = builder.Build();
 var webFound = Directory.Exists(opts.WebDir);
 foreach (var d in new[] { opts.ThumbsDir, opts.SpritesDir, opts.UploadsDir }) Directory.CreateDirectory(d);
 Console.WriteLine($"Route server {RouteSettings.Version}: port {opts.Port}, data {opts.DataDir}, web {(webFound ? opts.WebDir : "not found")}, " +
-                  $"roots {(opts.Roots.Count == 0 ? "none (set ROUTE_ROOTS)" : string.Join("; ", opts.Roots.Select(r => $"{r.Name}={r.Path}{(r.ReadOnly ? ":ro" : "")}{(Directory.Exists(r.Path) ? "" : " (missing)")}")))}");
+                  $"roots {(opts.Roots.Count == 0 ? "none (set ROUTE_ROOTS)" : string.Join("; ", opts.Roots.Select(r => $"{r.Name}={r.Path}{(r.ReadOnly ? ":ro" : "")}{(r.Hidden ? ":hidden" : "")}{(Directory.Exists(r.Path) ? "" : " (missing)")}")))}");
 
 var guard = app.Services.GetRequiredService<PathGuard>();
 var store = app.Services.GetRequiredService<Store>();
@@ -60,6 +61,7 @@ var uploads = app.Services.GetRequiredService<Uploads>();
 var media = app.Services.GetRequiredService<Media>();
 var thumbs = app.Services.GetRequiredService<Thumbs>();
 var sprites = app.Services.GetRequiredService<Sprites>();
+var hidden = app.Services.GetRequiredService<Hidden>();
 
 // Errors: RouteException -> { error, message } with its status (docs/api.md); file-system surprises map to 403/404/500.
 app.Use(async (ctx, next) =>
@@ -96,12 +98,14 @@ app.UseWhen(ctx => ctx.Request.Path.StartsWithSegments("/api"), b => b.UseCors(p
     .SetIsOriginAllowed(origin => CorsRules.Allowed(origin, opts.CorsOrigins))
     .AllowCredentials()
     .AllowAnyMethod()
-    .WithTransitHeaders("If-None-Match", "If-Modified-Since", "If-Range")
+    .WithTransitHeaders("If-None-Match", "If-Modified-Since", "If-Range", Hidden.Header)
     .WithExposedHeaders("Content-Range", "Accept-Ranges", "Content-Length", "Content-Disposition", "ETag", "Last-Modified")
     .SetPreflightMaxAge(TimeSpan.FromHours(1))));
 
 // The PIN gate: after CORS (preflights and 401s keep their CORS headers), before static files and the endpoints.
 app.UseTransitAuth();
+// Hidden sources: a valid X-Route-Hidden / ?ht= token opens the hidden roots for this request (Hidden.cs, PathGuard HiddenScope).
+app.UseWhen(ctx => ctx.Request.Path.StartsWithSegments("/api"), b => b.Use(hidden.Middleware));
 
 if (webFound)
 {
@@ -143,6 +147,32 @@ api.MapGet("/ls", (string? path, string? sort, string? order, string? hidden) =>
 
 api.MapGet("/search", (HttpContext http, string? path, string? q, int? limit, string? hidden) =>
     Json(files.Search(path ?? "/", q, limit ?? 200, hidden is "1" or "true", http.RequestAborted), RouteJson.Default.SearchResult));
+
+// ---- hidden sources (Hidden.cs; every hidden path answers 404 without a token) ----
+api.MapGet("/hidden/state", (HttpContext http, string? name) => hidden.State(http, name));
+api.MapPut("/hidden/pin", (HttpContext http, HiddenPinBody? body) => hidden.PutPin(http, body));
+api.MapPost("/hidden/unlock", (HttpContext http, HiddenUnlockBody? body) => hidden.Unlock(http, body));
+api.MapPost("/hidden/lock", (HttpContext http) => hidden.LockEndpoint(http));
+api.MapGet("/hidden/roots", (HttpContext http) =>
+{
+    Hidden.RequireUnlocked(http);
+    return Json(files.RootInfos(hidden: true), RouteJson.Default.ListRootInfo);
+});
+api.MapGet("/hidden/trash", (HttpContext http) =>
+{
+    Hidden.RequireUnlocked(http);
+    return Json(ops.ListTrash(hidden: true), RouteJson.Default.ListTrashItem);
+});
+api.MapPost("/hidden/trash/restore", (HttpContext http, RestoreBody? body) =>
+{
+    Hidden.RequireUnlocked(http);
+    return Json(ops.Restore(body?.Ids, Ops.ParseConflict(body?.Conflict, ConflictMode.Rename), hidden: true), RouteJson.Default.OpResult);
+});
+api.MapPost("/hidden/trash/purge", Task<IResult> (HttpContext http, CancellationToken ct) =>
+{
+    Hidden.RequireUnlocked(http);
+    return PurgeAsync(http, hiddenScope: true);
+});
 
 // ---- files ----
 api.MapMethods("/file", ["GET", "HEAD"], (string? path, string? download) =>
@@ -249,7 +279,7 @@ api.MapPost("/trash/restore", (RestoreBody? body) =>
     Json(ops.Restore(body?.Ids, Ops.ParseConflict(body?.Conflict, ConflictMode.Rename)), RouteJson.Default.OpResult));
 api.MapPost("/trash/purge", (HttpContext http, CancellationToken ct) => PurgeAsync(http));
 
-async Task<IResult> PurgeAsync(HttpContext http)
+async Task<IResult> PurgeAsync(HttpContext http, bool hiddenScope = false)
 {
     // The body is optional ({} or nothing = empty the whole trash).
     PurgeBody? body = null;
@@ -258,7 +288,7 @@ async Task<IResult> PurgeAsync(HttpContext http)
         try { body = await JsonSerializer.DeserializeAsync(http.Request.Body, RouteJson.Default.PurgeBody, http.RequestAborted); }
         catch (JsonException) { throw RouteException.BadRequest("body must be { ids?: [...] }"); }
     }
-    ops.Purge(body?.Ids);
+    ops.Purge(body?.Ids, hiddenScope);
     return Results.NoContent();
 }
 
@@ -298,10 +328,11 @@ api.MapPut("/resume", (HttpContext http, ResumeBody? body) =>
     return Results.NoContent();
 });
 
-static string ResumeKey(string? path)
+string ResumeKey(string? path)
 {
     var segs = PathGuard.Segments(path);
     if (segs.Length < 2) throw RouteException.BadRequest("path must be a file path", "bad_path");
+    guard.RequireReachable(path); // resume points of hidden files need the hidden token too
     return "/" + string.Join('/', segs);
 }
 

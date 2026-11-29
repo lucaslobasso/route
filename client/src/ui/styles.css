@@ -642,3 +642,23 @@ html.win-app .viewer-bar { padding-right: var(--chrome-w); }
 .setting-control { flex: 1 1 16rem; display: flex; align-items: center; flex-wrap: wrap; }
 .setting-control .btn { margin: 0 var(--s2) var(--s1) 0; }
 .list-empty { padding: var(--s2) 0; color: var(--muted); font-size: var(--fs-sm); border-top: 0.1rem solid var(--line); }
+
+/* Hidden page (ui/hidden/HiddenPage.tsx): a slim bar above the Files browser; a lock-coloured stripe marks the scope. */
+.hidden-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  min-height: var(--ctl-h);
+  padding: var(--s1) var(--pad) 0;
+  border-top: 0.3rem solid var(--accent);
+}
+.hidden-bar-title { font-size: var(--fs-md); font-weight: 700; color: var(--accent-text); }
+.hidden-bar .btn { margin-left: var(--s2); }
+html.win-app .hidden-bar { padding-right: var(--chrome-w); }
+.hidden-root .files-head { padding-top: var(--s1); }
+@supports (padding: env(safe-area-inset-top)) {
+  .hidden-bar { padding-top: calc(var(--s1) + env(safe-area-inset-top)); }
+  .hidden-root .files-head { padding-top: var(--s1); }
+}
+.settings-extra { margin-top: var(--s3); }
+.hidden-bar .tools-fill { flex: 1 1 auto; }

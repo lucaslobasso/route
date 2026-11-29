@@ -4,7 +4,7 @@ import { SW_BUILD_PLACEHOLDER, buildId, stampServiceWorker } from './sw-version'
 
 // public/sw.js is plain JS served as-is; load its pure helpers the way a worker would see them.
 interface SwExports {
-  classify: (p: string, m: string, same: boolean, mode?: string) => string
+  classify: (p: string, m: string, same: boolean, mode?: string, search?: string) => string
   staleCaches: (names: string[], current: string) => string[]
   SHELL_CACHE: string
 }
@@ -29,6 +29,15 @@ describe('service worker routing', () => {
     expect(classify('/', 'GET', true, 'navigate')).toBe('page')
     expect(classify('/files', 'GET', true, 'navigate')).toBe('page')
     expect(classify('/api/ls', 'GET', true, 'navigate')).toBe('network')
+  })
+
+  it('never caches anything that carries a hidden token (?ht=)', () => {
+    expect(classify('/api/file', 'GET', true, undefined, '?path=%2FSecret%20Stuff%2Fa.jpg&ht=abc')).toBe('network')
+    expect(classify('/api/thumb', 'GET', true, undefined, '?ht=abc&path=x')).toBe('network')
+    // even a URL that would otherwise be a shell file
+    expect(classify('/assets/app.js', 'GET', true, undefined, '?ht=abc')).toBe('network')
+    expect(classify('/assets/app.js', 'GET', true, undefined, '?what=1')).toBe('shell')
+    expect(classify('/assets/app.js', 'GET', true, undefined, '?xht=1')).toBe('shell')
   })
 
   it('treats the app files as the shell', () => {

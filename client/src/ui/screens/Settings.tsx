@@ -1,17 +1,21 @@
 // Settings: Account, Trash, View, Server, About. Wide screens and the TV show the section list on
 // the left and the section on the right; on a phone the list pushes the section.
 
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import { REPO_URL } from '../../links'
 import { isTizen, isWindowsApp } from '../../platform'
 import { BUILD, VERSION } from '../../version'
 import { loadDeviceKey, saveDeviceKey } from '../../store'
-import { setDeviceKey } from '../../api/route'
+import { hiddenState, setDeviceKey } from '../../api/route'
+import type { HiddenState } from '../../api/types'
+import { hiddenSession } from '../../hidden/session'
+import { HiddenPin } from '../hidden/HiddenPin'
+import type { HiddenPinMode } from '../hidden/HiddenPin'
 import { currentDeviceKey } from '../../device-key'
 import { deviceKey as shellDeviceKey } from '../transit/src/shell/shell'
 import { useApp, useKeys } from '../app'
 import type { IconName } from '../components'
-import { Button, Choice, Header, Icon, Row, TextField, Toggle } from '../components'
+import { Button, Choice, Header, Icon, Row, TextField, Toggle, errorText } from '../components'
 import { SettingsAccount } from '../settings-account'
 import { TvAppPanel } from '../update'
 import { useWide } from '../wide'
@@ -33,8 +37,24 @@ export function sectionsFor(tizen: boolean): typeof SECTIONS {
   return tizen ? SECTIONS.filter((s) => s.id !== 'trash') : SECTIONS
 }
 
+/** Device sessions: the transit user picked for the hidden PIN, for this app session only (memory). */
+let hiddenUser: string | null = null
+
 export function SettingsScreen(props: { active: boolean }) {
   const app = useApp()
+  // Hidden files (docs/api.md "Hidden sources"): the rows show only when the server has hidden roots.
+  const [hidden, setHidden] = useState<HiddenState | null>(null)
+  const [pinFlow, setPinFlow] = useState<HiddenPinMode | null>(null)
+  useEffect(() => { hiddenState().then(setHidden, () => setHidden(null)) }, [app.rev, pinFlow, props.active])
+  const startHidden = () => {
+    if (!hidden) return
+    setPinFlow(hidden.pinSet || hidden.device ? 'unlock' : 'set')
+  }
+  const unlocked = (token: string, name: string | null) => {
+    hiddenUser = name
+    setPinFlow(null)
+    hiddenSession.start(token).then(() => app.openHidden(), (e) => app.toast(errorText(e)))
+  }
   const wide = useWide()
   const sections = sectionsFor(isTizen)
   const [picked, setPicked] = useState<SectionId | null>(null)
@@ -65,6 +85,13 @@ export function SettingsScreen(props: { active: boolean }) {
         <Row key={s.id} first={i === 0} icon={s.icon} label={s.label} sub={summary(s.id)} subClass={s.id === 'server' ? 'no-liga' : undefined}
           current={wide && current === s.id} end={wide ? '' : <Icon name="chevron-right" />} onClick={() => setPicked(s.id)} />
       ))}
+      {hidden && hidden.available ? (
+        <div class="settings-extra">
+          <Row icon="lock" label="Hidden files" sub={hidden.pinSet || hidden.device ? 'Behind your hidden PIN' : 'Set a hidden PIN to open them'}
+            end={<Icon name="chevron-right" />} onClick={startHidden} />
+          {hidden.pinSet || hidden.device ? <Row icon="pin" label="Change hidden PIN" sub="Separate from your sign-in PIN" onClick={() => setPinFlow('change')} /> : null}
+        </div>
+      ) : null}
     </div>
   )
   const body = current ? <SectionBody id={current} /> : null
@@ -88,6 +115,11 @@ export function SettingsScreen(props: { active: boolean }) {
       ) : (
         <div class="page settings" data-vscroll="">{current ? body : list}</div>
       )}
+      {pinFlow && hidden ? (
+        <HiddenPin mode={pinFlow} device={hidden.device} name={hiddenUser} onUnlocked={unlocked}
+          onChanged={(name) => { hiddenUser = name; setPinFlow(null); app.toast('Hidden PIN changed') }}
+          onCancel={() => setPinFlow(null)} />
+      ) : null}
     </div>
   )
 }

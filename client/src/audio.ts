@@ -5,7 +5,7 @@ import { fileUrl, getResume, putResume } from './api/route'
 import type { Entry } from './api/types'
 import { nextRepeat, nextSpeed, previousRestarts, resumeDue, resumeStart, seekBy, stepIndex } from './files/audio-logic'
 import type { RepeatMode } from './files/audio-logic'
-import { parentPath } from './files/paths'
+import { isHiddenPath, sessionTitle } from './hidden/privacy'
 import { setLocalResume } from './files/recent'
 import { loadAudioPrefs, loadResumeMap, saveAudioPrefs, saveResumeMap } from './store'
 
@@ -184,6 +184,11 @@ class AudioPlayer {
     this.set({ expanded: on })
   }
 
+  /** True while the queue holds a file of a hidden root. */
+  hasHidden(): boolean {
+    return this.s.queue.some((e) => isHiddenPath(e.path))
+  }
+
   /** Stops and hides the mini player. */
   close(): void {
     this.saveResume()
@@ -208,7 +213,7 @@ class AudioPlayer {
     const pos = a.currentTime
     const dur = isFinite(a.duration) ? a.duration : this.s.duration
     if (!(dur > 0)) return
-    saveResumeMap(setLocalResume(loadResumeMap(), e.path, pos, dur, now))
+    if (!isHiddenPath(e.path)) saveResumeMap(setLocalResume(loadResumeMap(), e.path, pos, dur, now))
     putResume(e.path, pos, dur).then(undefined, () => undefined)
   }
 
@@ -241,7 +246,9 @@ class AudioPlayer {
   private setMetadata(e: Entry): void {
     const ms = this.session()
     if (!ms || typeof MediaMetadata === 'undefined') return
-    ms.metadata = new MediaMetadata({ title: e.name, artist: parentPath(e.path).split('/').pop() || 'Route', album: 'Route' })
+    // Hidden files show as "Route" on the lock screen / notification, never by name.
+    const t = sessionTitle(e.path, e.name)
+    ms.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: 'Route' })
   }
 
   private setSession(state: MediaSessionPlaybackState): void {

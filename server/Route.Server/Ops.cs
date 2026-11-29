@@ -245,14 +245,17 @@ public sealed class Ops(PathGuard guard, Store store)
         return row;
     }
 
-    public List<TrashItem> ListTrash()
+    /// <summary>Trash items of the normal roots, or (<paramref name="hidden"/>) of the hidden roots only.</summary>
+    public List<TrashItem> ListTrash(bool hidden = false)
     {
         var list = new List<TrashItem>();
         foreach (var t in store.Trash())
         {
-            if (guard.Root(t.Root) is not { } root || !Names.Exists(Path.Combine(PathGuard.TrashOf(root), t.Id, t.Name)))
+            var root = guard.Root(t.Root);
+            if ((root?.Hidden ?? false) != hidden) continue;
+            if (root is null || !Names.Exists(Path.Combine(PathGuard.TrashOf(root), t.Id, t.Name)))
             {
-                if (guard.Root(t.Root) is not null) store.RemoveTrash(t.Id); // the files are gone: drop the stale row
+                if (root is not null) store.RemoveTrash(t.Id); // the files are gone: drop the stale row
                 continue;
             }
             list.Add(new TrashItem(t.Id, t.Name, t.OriginalPath, t.DeletedAt, t.Size, t.Dir));
@@ -260,14 +263,15 @@ public sealed class Ops(PathGuard guard, Store store)
         return list;
     }
 
-    public OpResult Restore(List<string>? ids, ConflictMode mode)
+    /// <summary>Restores trash items. Ids of the other scope (hidden vs normal) are treated as unknown: skipped.</summary>
+    public OpResult Restore(List<string>? ids, ConflictMode mode, bool hidden = false)
     {
         if (ids is null || ids.Count == 0) throw RouteException.BadRequest("ids is required");
         var items = new List<(TrashRow Row, RootDef Root, string From, Resolved To)>();
         var skipped = new List<string>();
         foreach (var id in ids)
         {
-            if (store.TrashItem(id) is not { } row || guard.Root(row.Root) is not { } root) { skipped.Add(id); continue; }
+            if (store.TrashItem(id) is not { } row || guard.Root(row.Root) is not { } root || root.Hidden != hidden) { skipped.Add(id); continue; }
             var from = Path.Combine(PathGuard.TrashOf(root), row.Id, row.Name);
             if (!Names.Exists(from)) { store.RemoveTrash(row.Id); skipped.Add(id); continue; }
             Resolved to;
@@ -312,11 +316,14 @@ public sealed class Ops(PathGuard guard, Store store)
         return new OpResult(done, skipped, conflicts);
     }
 
-    /// <summary>Deletes trash items for good: the given ids, or everything (rows and stray folders in every writable root's trash).</summary>
-    public int Purge(List<string>? ids)
+    /// <summary>
+    /// Deletes trash items for good: the given ids, or everything (rows and stray folders in every writable root's trash), within
+    /// one scope: the normal roots (rows of unknown roots included) or (<paramref name="hidden"/>) the hidden roots.
+    /// </summary>
+    public int Purge(List<string>? ids, bool hidden = false)
     {
         var n = 0;
-        var rows = store.Trash();
+        var rows = store.Trash().Where(r => (guard.Root(r.Root)?.Hidden ?? false) == hidden).ToList();
         if (ids is { Count: > 0 }) rows = rows.Where(r => ids.Contains(r.Id)).ToList();
         foreach (var row in rows)
         {
@@ -329,7 +336,7 @@ public sealed class Ops(PathGuard guard, Store store)
             n++;
         }
         if (ids is null || ids.Count == 0)
-            foreach (var root in guard.Roots.Where(r => !r.ReadOnly))
+            foreach (var root in guard.Roots.Where(r => !r.ReadOnly && r.Hidden == hidden))
                 n += PurgeStray(root, DateTime.MaxValue);
         return n;
     }
