@@ -1,93 +1,203 @@
 # Route
 
+<p align="center"><img src="client/public/icons/icon-192.png" width="96" alt=""></p>
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![Platforms](https://img.shields.io/badge/platforms-web%20%7C%20Windows%20%7C%20Samsung%20TV-informational)
+![Docker](https://img.shields.io/badge/server-Docker-2496ED)
+![.NET 11](https://img.shields.io/badge/.NET-11-512BD4)
+
 A self-hosted file manager and media player for the phone, the PC and a Samsung TV. Route shows the folders you give it (videos, pictures, downloads, documents), opens what is in them, and lets you move, rename, upload, trim and clean up, with a trash that keeps mistakes recoverable.
 
-- **For people who run their own stack.** You already use Docker, and you want your files in a good interface without a cloud.
-- **Raw files, no library.** Browse folders as they are. Sort, search, and pick a grid or list view per folder.
-- **Opens what you have.** Images with zoom and swipe, text (editable), PDF, audio with a queue, and video with a full player: resume, seek thumbnails, gestures, audio track choice. Videos the browser cannot play (mkv, AC-3) are remuxed on the fly.
-- **Manages them too.** Upload (chunked, resumable), move, copy, rename, zip download, trim a video, rotate a photo or video. Deleted items go to a trash for 30 days.
-- **One sign-in for the family of apps.** A PIN gate shared with Terminal, Tube and Line.
-- **Hidden sources.** Mark a source `hidden` and it disappears from every list; it opens only from Settings behind a second, per-user PIN, and locks again when you leave, switch apps or stop using it for 5 minutes.
+It works on raw files: there is no library and no metadata scraping. One small server in Docker serves the same web app to every device.
 
-> **Status: early version (v0.1.0).** Unit tests cover the logic and a headless browser run covers the sign-in, browsing and playback against the Docker image. The TV app builds but has not been run on a real TV. See [Status and limits](#status-and-limits).
-
-**[How it works](#how-it-works) · [Quick start](#quick-start) · [Sources](#sources) · [Sign-in](#sign-in) · [Hidden files](#hidden-files) · [Windows client](#windows-client) · [Samsung TV](#samsung-tv) · [Development](#development) · [Layout](#project-layout) · [Status and limits](#status-and-limits)**
+**[What you get](#what-you-get) · [Install](#install) · [Configuration](#configuration) · [Using it](#using-it) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting) · [Development](#development) · [Status and limits](#status-and-limits)**
 
 The API contract is in [`docs/api.md`](docs/api.md).
 
-## How it works
+## What you get
 
+- **Raw files, no library.** Browse folders as they are. Sort, search, and pick a grid or list view per folder.
+- **Opens what you have.** Images with zoom and swipe, text (editable), PDF, audio with a queue, and video with a full player: resume, seek thumbnails, gestures, audio track choice. Videos the browser cannot play (mkv, AC-3) are remuxed on the fly.
+- **Manages them too.** Upload (chunked, resumable), move, copy, rename, zip download, trim a video, rotate a photo or video. Deleted items go to a trash for 30 days.
+- **Sources.** Any number of folders, each optionally read-only or hidden.
+- **Hidden sources.** A source marked `hidden` disappears from every list. It opens only from Settings behind a second, per-user PIN, and locks again when you leave, switch apps or stop using it for 5 minutes.
+- **One sign-in for the family of apps.** A PIN gate shared with Terminal, Tube and Line (see [The transit family](#the-transit-family)).
+- **Phone first.** Touch on phones and tablets, mouse and keyboard on the PC, the remote (arrows, Enter, Back) on the TV.
+
+## Requirements
+
+- Docker with Compose, on a machine that can reach your folders. The Dockerfile builds the web app and the server, so no local Node or .NET is needed for the server.
+- Optional clients: a Samsung TV with Tizen 5.0 or newer, and Windows 10 or 11 with the WebView2 runtime.
+- Building the TV package needs Node.js 22. Building the Windows app needs the .NET 11 SDK.
+
+## Install
+
+### Server (Docker)
+
+The image is not published to a registry: build it from this repo. In a folder for the deployment, clone the repo and add a `compose.yaml` and a `.env`.
+
+```bash
+git clone https://github.com/lucaslobasso/route.git
 ```
- Browser / phone (PWA) ─┐
- Windows client ────────┼──> Route server (port 7338) ──> roots: /roots/Videos, /roots/Pictures, ...
- Samsung TV ────────────┘     serves the web app, the API,
-                              thumbnails, streams (ffmpeg), trash and resume points (SQLite)
+
+`compose.yaml`:
+
+```yaml
+services:
+  route:
+    build:
+      context: ./route
+      dockerfile: docker/Dockerfile
+      args:
+        ROUTE_COMMIT: ${ROUTE_COMMIT:-dev}   # shown in Settings > About
+    restart: unless-stopped
+    ports:
+      - "7338:7338"
+    environment:
+      # Name=/container/path[:ro][:hidden], separated by ;  (see "Sources" below)
+      ROUTE_ROOTS: >
+        Videos=/roots/Videos;
+        Pictures=/roots/Pictures;
+        NAS Videos=/roots/NAS Videos:ro;
+        Internal=/roots/Internal:hidden;
+      TRANSIT_SECRET: ${TRANSIT_SECRET:-}
+      TRANSIT_DEVICE_KEY: ${TRANSIT_DEVICE_KEY:-}
+    volumes:
+      - /srv/videos:/roots/Videos
+      - /srv/pictures:/roots/Pictures
+      - /mnt/nas/videos:/roots/NAS Videos
+      - /srv/private:/roots/Internal
+      - route-data:/data        # database, thumbnails, upload staging
+      - transit:/transit        # users file, shared with the other transit apps
+    # user: "1000:1000"         # uncomment so writes land as your host user
+
+volumes:
+  route-data:
+  transit:
 ```
 
-- **One origin.** Every client talks only to the Route server: the web app and `/api/*`.
-- **Roots.** The server only sees the folders listed in `ROUTE_ROOTS` (`Name=/path[:ro][:hidden]`). Every client path goes through one guard that resolves links and refuses anything outside a root.
-- **Server:** a small .NET 11 Native AOT minimal API with SQLite and ffmpeg. **Client:** TypeScript and Preact, one codebase for the browser, Windows and the TV.
+`.env` (leave both empty to run without a PIN, on a trusted network only):
 
-## Quick start
+```bash
+# Any long random string. The same value in every transit app.
+TRANSIT_SECRET=change-me-to-a-long-random-string
+# Any long random string. Lets the TV and the Windows app skip the PIN screen.
+TRANSIT_DEVICE_KEY=change-me-too
+```
 
-Route runs in Docker. In the `personal-arr` stack it is the `route` service; standalone:
+Start it and open `http://<your-host>:7338`:
+
+```bash
+docker compose up -d --build route
+```
+
+Without Compose, the same thing as one command:
 
 ```bash
 docker build -f docker/Dockerfile --build-arg ROUTE_COMMIT=$(git rev-parse --short HEAD) -t route .
 docker run -d --name route -p 7338:7338 \
   -e ROUTE_ROOTS="Videos=/roots/Videos;Pictures=/roots/Pictures" \
-  -v /path/to/videos:/roots/Videos -v /path/to/pictures:/roots/Pictures \
+  -v /srv/videos:/roots/Videos -v /srv/pictures:/roots/Pictures \
   -v route-data:/data -v transit:/transit route
 ```
 
-Open `http://<your-host>:7338`. Settings (environment of the container):
+#### Sources
+
+A source is one folder mounted into the container plus one `ROUTE_ROOTS` entry that names it. Any number of sources works.
+
+- **Entry form:** `Name=/container/path`, optionally followed by flags: `Name=/container/path:ro:hidden`. Entries are separated by `;`.
+- **Names** are what the app shows. They may contain spaces (`NAS Videos`), but not `/ \ : ; =`, and they must be unique ignoring case. `.route-trash` is reserved.
+- **Paths** are paths inside the container and must be absolute.
+- **Flags**, in any order: `ro` (read-only), `hidden` (see [Hidden files](#hidden-files)), `rw` (writable, the default).
+- **Spacing** around entries, names, paths and flags is trimmed, and empty entries (a trailing `;`) are ignored. That is why the folded YAML block (`>`) in the example works: it turns line breaks into spaces.
+
+To add a normal source, add a `Name=/roots/Name` entry and a matching volume. To add a hidden source, do the same with `:hidden` at the end of the entry (`Internal` in the example). Then run `docker compose up -d route` again. At startup the server logs every source; one whose folder is missing is marked `(missing)` and shows as empty.
+
+Writes to a source need the mounted folder to be writable for the container user (`route`), or set `user:` in Compose to the owner of the folders.
+
+#### First user
+
+The PIN gate is on once `TRANSIT_SECRET` is set and there is at least one user. Create the first user from the host (the PIN is read from stdin, 4 to 8 digits):
+
+```bash
+printf '1234\n' | docker exec -i route /app/route-server --transit-set-pin alex
+```
+
+Or open **Settings > Account** while there are no users and add one there. The same users and PINs work in the other transit apps when they share the `/transit` volume.
+
+### Samsung TV
+
+Route is not in the Samsung store. You sideload it once; after that it updates itself from your Route server.
+
+1. Put the TV in Developer Mode: open **Apps**, type `12345` on the remote, turn **Developer mode** on, enter the IP address of the PC that will run Apps2Samsung as the host PC, then restart the TV.
+2. Build the package with the server's device key inside it (the key is never in the public update bundle):
+
+   ```bash
+   cd client
+   npm ci
+   TRANSIT_DEVICE_KEY=<the key> npm run wgt     # writes dist-tizen/Route.wgt (unsigned)
+   ```
+
+3. Open [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung), pick the TV, choose a custom `.wgt` and select `client/dist-tizen/Route.wgt`. Keep the default certificate and install.
+4. Open Route on the TV and enter the address of your server (host and port, for example `192.168.1.20:7338`).
+
+The whole interface works with the remote (arrows, Enter, Back). The TV sends a short-lived media token with thumbnails and video, so the PIN stays on.
+
+Signing with your own Tizen Studio certificate, setup and debugging are in [`client/shells/tizen/README.md`](client/shells/tizen/README.md).
+
+### Windows app
+
+A small WebView2 window that shows the Route server. It never starts a server: Docker runs it.
+
+```powershell
+pwsh windows/publish.ps1                          # builds dist-windows\Route and a zip (needs the .NET 11 SDK)
+pwsh windows/install.ps1 -DeviceKey <the key>     # installs to %LOCALAPPDATA%\Programs\Route with a Start menu shortcut
+```
+
+`-DeviceKey` is the server's `TRANSIT_DEVICE_KEY` value. With it the window skips the PIN screen. Other switches: `-DesktopShortcut` and `-Uninstall`.
+
+The server address and the optional device key are in `route.json` next to `Route.exe`. The default is `http://localhost:7338`. When the server does not answer, the window shows the reason and a **Retry** button.
+
+### Browser, phone and PWA
+
+Open `http://<your-host>:7338` in a current browser and sign in with your PIN. On a phone, use **Add to Home screen** (or **Install**) to get it as an app. Browsers only allow installing a PWA from `https://` or `localhost`, so put a reverse proxy with TLS in front of Route if you want that.
+
+## Configuration
+
+These are the environment variables of the server container.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `ROUTE_ROOTS` | the four standard folders under `/roots` | `Name=/container/path[:flags]`, semicolon-separated. Flags in any order: `:ro` read-only, `:hidden` hidden source. See [Sources](#sources). |
-| `ROUTE_DATA` | `/data` | SQLite database, thumbnails, sprites, upload staging. |
+| `ROUTE_ROOTS` | `Videos=/roots/Videos;Pictures=/roots/Pictures;Downloads=/roots/Downloads;Documents=/roots/Documents` (set by the image) | The sources: `Name=/container/path[:flags]`, semicolon-separated. Flags `ro`, `rw`, `hidden`, in any order. See [Sources](#sources). |
+| `ROUTE_DATA` | `/data` in the image, `./data` outside a container | SQLite database (`route.db`), thumbnails, seek sprites, upload staging. |
 | `ROUTE_PORT` | `7338` | Listening port. |
-| `ROUTE_BIND` | loopback; `0.0.0.0` in a container | Address to bind. |
-| `ROUTE_CORS_ORIGINS` | empty | Extra browser origins allowed to call the API, `;`-separated. |
-| `TRANSIT_SECRET` | unset | Turns the PIN gate on (see below). The same value in every transit app. |
-| `TRANSIT_DEVICE_KEY` | unset | The key the TV and Windows app send to skip the PIN screen. |
+| `ROUTE_BIND` | `0.0.0.0` in a container, `127.0.0.1` outside | Address to bind. Ignored when `ASPNETCORE_URLS` is set. |
+| `ROUTE_CORS_ORIGINS` | empty | Extra browser origins allowed to call the API, `;`-separated. `file://`, `null` and loopback origins are always allowed. |
+| `ROUTE_WEB_ROOT` | `/app/wwwroot` in the image | Folder with the built web app. |
+| `ROUTE_FFMPEG` | `ffmpeg` | ffmpeg executable (on `PATH` in the image). |
+| `ROUTE_FFPROBE` | `ffprobe` | ffprobe executable (on `PATH` in the image). |
+| `TRANSIT_SECRET` | unset | Turns the PIN gate on (a user is needed too). The same value in every transit app. |
+| `TRANSIT_DEVICE_KEY` | unset | The key the TV and the Windows app send to skip the PIN screen. |
 | `TRANSIT_USERS` | `/transit/users.json` | The users file, shared by the transit apps. |
 
-Writes to a root need the bind mount to be writable for the container user. Outside a container the server binds `127.0.0.1` only.
+The image declares two volumes, `/data` and `/transit`, and exposes port 7338.
 
-## Sources
+## Using it
 
-Every source is one folder mounted into the container plus one `ROUTE_ROOTS` entry naming it. Any number of sources works. Names may contain spaces (`NAS Videos`), but not `/ \ : ; =`. Flags go after the path, in any order: `ro` (read-only) and `hidden` (see [Hidden files](#hidden-files)).
+- **Files** shows your sources. Open a folder to browse. Pick grid or list, sort, and select several items to move, copy, zip or delete them.
+- **Recent** lists what you opened lately and where video and audio left off.
+- **Search** looks through all visible sources.
+- **Upload** from the Files screen. Large files go in chunks and resume after a dropped connection.
+- **Trash.** Deleting, and overwriting by a move, copy, restore or upload, put the old item in the trash for 30 days. It lives in `.route-trash` inside each source.
+- **Video.** Drag along the bar for seek thumbnails, use the gestures, and pick an audio track. Trim and rotate write a new file and send the original to the trash.
+- **Settings** has the account and users, hidden files, and About (with the TV app update controls).
 
-In the `personal-arr` stack, Route's sources live in the gitignored `compose.override.yaml`. To add a normal source and a hidden one:
+### Sign-in
 
-```yaml
-services:
-  route:
-    environment:
-      ROUTE_ROOTS: >
-        Videos=/roots/Videos;
-        NAS Videos=/roots/NAS Videos:ro;
-        Internal=/roots/Internal:hidden;
-    volumes:
-      - D:/Videos:/roots/Videos
-      - "//nas/videos:/roots/NAS Videos"
-      - D:/Private:/roots/Internal
-```
+Five wrong PINs lock that name for a minute. **Settings > Account** also signs you out and manages the other users.
 
-The folded block (`>`) turns the line breaks into spaces; Route trims the spaces around each entry and ignores the trailing `;`. Then `docker compose up -d route`. A source whose folder is missing shows as empty and is logged at startup.
-
-## Sign-in
-
-Route uses the shared transit PIN gate. It is off until the server has `TRANSIT_SECRET` and at least one user. Create the first user from the host (the PIN is read from stdin):
-
-```bash
-printf '1234\n' | docker exec -i route /app/route-server --transit-set-pin kai
-```
-
-Or open **Settings > Account** while there are no users and add one there. The same users and PINs work in Terminal, Tube and Line when they share `/transit`. Five wrong PINs lock that name for a minute. **Settings > Account** also signs you out and manages the other users.
-
-## Hidden files
+### Hidden files
 
 A source with the `hidden` flag never shows in Files, Search, Recent or the trash, and the API answers as if it did not exist. To open it:
 
@@ -97,55 +207,53 @@ A source with the `hidden` flag never shows in Files, Search, Recent or the tras
 
 Five wrong hidden PINs lock that user out for a minute. **Settings > Change hidden PIN** needs the current one. Nothing from a hidden source is kept on the device: no Recent entries, no saved positions or folder settings in the browser, no offline cache, and the lock screen player says "Route" instead of the file name.
 
-## Windows client
+## How it works
 
-A small WebView2 window that shows the Route server. It never starts a server: Docker runs it.
-
-```powershell
-pwsh windows/publish.ps1                          # builds dist-windows\Route and a zip (needs the .NET 11 SDK)
-pwsh windows/install.ps1 -DeviceKey <the key>     # installs to %LOCALAPPDATA%\Programs\Route with a Start menu shortcut
+```
+ Browser / phone (PWA) ─┐
+ Windows app ───────────┼──> Route server (port 7338) ──> sources: /roots/Videos, /roots/Pictures, ...
+ Samsung TV ────────────┘     serves the web app, the API,
+                              thumbnails, streams (ffmpeg), trash and resume points (SQLite)
 ```
 
-The server address and the optional device key are in `route.json` next to `Route.exe`. With the key the window skips the PIN screen. When the server does not answer, the window shows the reason and a **Retry** button.
+- **One origin.** Every client talks only to the Route server: the web app and `/api/*`.
+- **Sources.** The server only sees the folders listed in `ROUTE_ROOTS`. Every client path goes through one guard that resolves links and refuses anything outside a source.
+- **Server:** a small .NET 11 Native AOT minimal API with SQLite and ffmpeg. **Client:** TypeScript and Preact, one codebase for the browser, Windows and the TV.
+- **TV updates.** The installed TV app is a small loader plus a copy of the interface. The server image also carries the current TV interface (served at `/tv/`). After you deploy a new image the TV shows **Update available**, or use **Settings > About > TV app > Check for updates**. Reinstall with Apps2Samsung only when the app says **A new TV app is needed**.
 
-## Samsung TV
+## Troubleshooting
 
-Route is not in the Samsung store. You sideload it once; after that it updates itself from your Route server.
+- **Every call fails with 401.** The PIN gate is on and you have no session. Sign in, or give the TV and the Windows app the right `TRANSIT_DEVICE_KEY`.
+- **A source is empty.** Check the startup log (`docker logs route`): a source whose folder is missing is marked `(missing)`. Check that the mount path exists on the host.
+- **Writes fail.** The mounted folder is not writable for the container user. Set `user:` in Compose to the folder's owner, or fix the permissions. A source with `:ro` is read-only on purpose.
+- **A video does not play.** Remuxing, thumbnails and seek previews need ffmpeg. It is in the image; outside Docker, install ffmpeg and ffprobe or set `ROUTE_FFMPEG` and `ROUTE_FFPROBE`.
+- **The TV sends its errors to the server log:** `docker logs route | grep tvlog`.
+- **A TV update does not start.** The app restarts on the previous version and says so. **Settings > About > TV app > Use bundled version** drops downloaded updates.
+- **The Windows app cannot reach the server.** Check `server` in `route.json` next to `Route.exe`, then press **Retry**.
 
-**Install (first time)**
+## Update
 
-1. Put the TV in Developer Mode: open **Apps**, type `12345` on the remote, turn **Developer mode** on, enter the IP address of the PC that will run Apps2Samsung as the host PC, then restart the TV.
-2. Build the package with the server's device key inside it (the key is never in the public update bundle):
+```bash
+cd route && git pull && cd ..
+docker compose up -d --build route
+```
 
-   ```bash
-   cd client
-   npm install
-   TRANSIT_DEVICE_KEY=<the key> npm run wgt     # writes dist-tizen/Route.wgt (unsigned)
-   ```
+Your data (`route-data`, `transit`) stays. TVs update themselves. For the Windows app, run `publish.ps1` and `install.ps1` again (an existing `route.json` is kept).
 
-3. Open [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung), pick the TV, choose a custom `.wgt` and select `client/dist-tizen/Route.wgt`. Keep the default certificate and install.
-4. Open Route on the TV and enter the address of your server (host and port, for example `192.168.1.10:7338`).
+## Uninstall
 
-The whole interface works with the remote (arrows, Enter, Back). The TV sends a short-lived media token with thumbnails and video, so the PIN stays on.
+```bash
+docker compose down            # add -v to also delete the database and the users file
+```
 
-**Updates**
-
-The installed app is a small loader plus a copy of the interface. The server image also carries the current TV interface (served at `/tv/`). After you deploy a new image the TV shows **Update available**, or use **Settings > About > TV app > Check for updates**. Reinstall with Apps2Samsung only when the app says **A new TV app is needed**.
-
-**Troubleshooting**
-
-- The TV sends its errors to the server log: `docker logs route | grep tvlog`.
-- If an update does not start, the app restarts on the previous version and says so. **Settings > About > TV app > Use bundled version** drops downloaded updates.
-- Signing with your own Tizen Studio certificate, setup and debugging are in [`client/shells/tizen/README.md`](client/shells/tizen/README.md).
-
-This has not been tried on a real TV yet. Expect rough edges.
+Your files are never touched. On Windows: `pwsh windows/install.ps1 -Uninstall`. On the TV, remove the app from the Apps screen.
 
 ## Development
 
-Client (Node.js, in `client/`):
+Client (Node.js 22, in `client/`):
 
 ```bash
-npm install
+npm ci
 npm run dev             # Vite on http://127.0.0.1:5173; add ?mock=1 for an in-memory fake server
 npm test                # unit tests (Vitest)
 npm run typecheck
@@ -154,11 +262,11 @@ npm run build:tizen     # TV build into dist-tizen/, with the Chromium 63 compat
 npm run transit:verify  # check the vendored transit-ui copy (design system, icons, auth) is unchanged
 ```
 
-Server (.NET 11 SDK): `dotnet test server/Route.slnx`. Windows client: `dotnet build windows/Route.Windows`.
+Server (.NET 11 SDK): `dotnet test server/Route.slnx`. Tests that need ffmpeg skip without it on `PATH`. Windows app: `dotnet build windows/Route.Windows`.
 
-[`CLAUDE.md`](CLAUDE.md) lists the conventions and the constraints the code follows.
+[`CLAUDE.md`](CLAUDE.md) lists the conventions and the constraints the code follows. The files synced from transit-ui (design system, icons, PIN gate, TV shell) are never edited here.
 
-## Project layout
+### Project layout
 
 ```
 client/                 TypeScript + Preact + Vite
@@ -171,12 +279,29 @@ client/                 TypeScript + Preact + Vite
 server/                 Route.Server (.NET 11 Native AOT, SQLite, ffmpeg) and its tests
 windows/                Route.Windows: WebView2 client only, plus publish and install scripts
 docker/                 Dockerfile (client + server in one image) and the API E2E script
-docs/                   API contract
+docs/                   API contract (api.md)
 ```
 
 ## Status and limits
 
 - **Early version, v0.1.0.** Unit and API tests, a Docker API E2E (72 checks) and a headless Chromium run (sign-in, browsing, image, remuxed video, Settings) cover it.
-- **Not run on a real TV.** The Tizen app builds and passes an automated Chromium 63 syntax check.
+- **Not run on a real TV.** The Tizen app builds and passes an automated Chromium 63 syntax check. Expect rough edges.
 - **Video needs ffmpeg** (in the image) for thumbnails, remuxing, trimming and seek previews.
 - **Docker image: amd64 verified.** The arm64 build is untested.
+- **No registry image.** You build it from the repo.
+
+## The transit family
+
+Four self-hosted apps that share one look ([transit-ui](https://github.com/lucaslobasso/transit-ui)), one PIN gate and the same
+clients: a Samsung TV (Tizen) app, a Windows app and the browser.
+
+| App | What it plays | Port |
+| --- | --- | --- |
+| [Terminal](https://github.com/lucaslobasso/terminal) | Series, anime and movies from Jellyfin | 7335 |
+| [Tube](https://github.com/lucaslobasso/tube) | YouTube Music | 7336 |
+| [Line](https://github.com/lucaslobasso/line) | Manga (Suwayomi sources) and PDF/EPUB/CBZ books | 7337 |
+| [Route](https://github.com/lucaslobasso/route) | Your own folders: raw files and a player | 7338 |
+
+## License
+
+MIT, see [LICENSE](LICENSE). Bundles Fira Code (SIL Open Font License 1.1, see `client/src/ui/transit/fonts/OFL.txt`).

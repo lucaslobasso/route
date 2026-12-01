@@ -20,7 +20,7 @@ With it on, every `/api/*` route except those marked *open* needs a valid `trans
 `?tt=<token>` from `GET /api/auth/token` (12 h; for `<img>` / `<video>` / `<audio>` / CSS backgrounds on the TV, which send no header).
 A `tt` token is rejected on every write and under `/api/auth/*`. No / wrong credentials: 401 `{ error }`.
 - *open* `GET /api/auth/state` → `{ required: bool, signedIn: bool, name?: string, device: bool }`
-- *open* `GET /api/auth/users` → `[{ "name": "kaiman" }]` (names only, for the PIN screen tiles)
+- *open* `GET /api/auth/users` → `[{ "name": "alex" }]` (names only, for the PIN screen tiles)
 - *open* `POST /api/auth/login` `{ name, pin }` → 204 + `Set-Cookie: transit_session=…; HttpOnly; SameSite=Lax; Path=/; Max-Age=34560000`; 401 wrong PIN; 423 `{ retryAfter }` after 5 fails (60 s, per user+IP)
 - `POST /api/auth/logout` → 204, clears the cookie
 - `GET /api/auth/token` → `{ token, expires }` (unix seconds): a media token for the caller (cookie or device header)

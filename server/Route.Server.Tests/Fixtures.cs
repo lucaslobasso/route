@@ -46,7 +46,7 @@ public sealed class RouteApp : WebApplicationFactory<Program>
     {
         builder.UseSetting("ROUTE_DATA", DataDir);
         builder.UseSetting("ROUTE_WEB_ROOT", WebDir);
-        // The form personal-arr writes (YAML folded block): spaces after each ';', a trailing ';'.
+        // The form a compose file writes (YAML folded block): spaces after each ';', a trailing ';'.
         builder.UseSetting("ROUTE_ROOTS", $"Videos={Videos}; Docs={Docs}; Ro={Ro}:ro; Secret Stuff={Secret}:hidden;");
         foreach (var (k, v) in _settings) builder.UseSetting(k, v);
     }

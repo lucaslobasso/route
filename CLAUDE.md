@@ -21,8 +21,8 @@ Raw files only: no library, no metadata scraping.
   Contract: `docs/api.md` (keep it the source of truth). Port 7338, env prefix `ROUTE_`. Tests in `Route.Server.Tests`.
 - `windows/` `Route.Windows` WebView2 CLIENT only (server URL in `route.json` next to the exe; sends `X-Transit-Device` to the server origin).
   `publish.ps1`, `install.ps1`. No bundled server.
-- `docker/Dockerfile` builds client + server into one image (`docker/e2e.sh` = API E2E against a throwaway container). Deployed from the
-  `personal-arr` repo; nothing runs as a Windows service.
+- `docker/Dockerfile` builds client + server into one image (`docker/e2e.sh` = API E2E against a throwaway container). Deployed from a
+  compose stack; nothing runs as a Windows service.
 
 ## Server
 - `PathGuard.cs` is the only way from a client path to a host path (security-critical): syntax checks, `.route-trash` ban,
@@ -130,4 +130,4 @@ fallback for older ffmpeg builds.
   -e ROUTE_ROOTS="Videos=/roots/Videos;Pictures=/roots/Pictures"`, then run `docker/e2e.sh` in a helper container sharing its network:
   `docker run --rm --network container:<server> --user root --entrypoint sh -v <tmp>/roots:/roots -v $PWD/docker/e2e.sh:/e2e.sh:ro <image> /e2e.sh`
   (72 checks). For the PIN gate add `-e TRANSIT_SECRET=... -e TRANSIT_DEVICE_KEY=... -v <tmp>/transit:/transit` and create a user with the CLI.
-  Never touch the live compose stack.
+  Never touch a live compose stack.
