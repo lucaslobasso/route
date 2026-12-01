@@ -111,7 +111,7 @@ fallback for older ffmpeg builds.
 - Shell: transit `<Nav>` in `Main` (`app.tsx`), tabs in `ui/tabs.ts` (Files, Recent, Search, Settings), screens in `.app-stage`.
 
 ## TV shell (transit-ui `tvshell`: self-update + remote log)
-- The Tizen app (id `RouteTv0001.Route`: keep it) is a loader (`shells/tizen/boot.js`, ES5) + a bundled UI. The server serves the current UI at
+- The Tizen app (id `RouteTv001.Route`: keep it; a Tizen package id must be exactly 10 alphanumeric chars) is a loader (`shells/tizen/boot.js`, ES5) + a bundled UI. The server serves the current UI at
   `/tv/` (`dist-tizen/tv`, copied into the image); the TV checks `/tv/manifest.json` and updates itself. `npm run wgt` writes the unsigned
   `dist-tizen/Route.wgt` for Apps2Samsung; `package.mjs` needs Tizen Studio.
 - `src/app-config.json` (+ `app-config.ts`, imported first in `main.tsx`): id / name / storagePrefix / wgtName. `dbName` and `stateKey` default
