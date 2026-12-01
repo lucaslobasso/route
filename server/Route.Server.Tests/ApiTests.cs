@@ -259,7 +259,7 @@ public sealed class ApiTests : IDisposable
 
         var store = _app.Service<Store>();
         Assert.NotNull(store.GetResume("local", "/Videos/OBS/clip.mp4"));
-        Assert.Null(store.GetResume("kaiman", "/Videos/OBS/clip.mp4"));
+        Assert.Null(store.GetResume("alex", "/Videos/OBS/clip.mp4"));
 
         await _http.PutAsync("/api/resume", JsonBody(new { path = "/Videos/OBS/clip.mp4", position = 96, duration = 100 }));
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/resume?path=" + Q("/Videos/OBS/clip.mp4"))).StatusCode);

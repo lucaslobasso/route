@@ -24,7 +24,7 @@ public class HiddenRootParsingTests
     [Fact]
     public void Yaml_folded_block_form_is_trimmed_and_empty_entries_ignored()
     {
-        // What a YAML folded block (>) in personal-arr's compose.override.yaml delivers: a space (or newline) after each ';' and a trailing ';'.
+        // What a YAML folded block (>) in a compose file's environment delivers: a space (or newline) after each ';' and a trailing ';'.
         var raw = $"Videos={Abs("/roots/Videos")}; Pictures={Abs("/roots/Pictures")};\n NAS Videos = {Abs("/roots/NAS Videos")} ;  ; " +
                   $"Internal={Abs("/roots/Internal")} : hidden ;\n";
         var roots = RouteSettings.ParseRoots(raw);

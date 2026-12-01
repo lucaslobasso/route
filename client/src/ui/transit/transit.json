@@ -47,7 +47,7 @@
     "client/src/ui/transit/src/tokens.css": "8ea4f29ab225feb28b7ae795a708394e6cb900ae35f860b9a42ed76056a15b0e",
     "client/src/ui/transit/src/window-chrome.ts": "cf81201fd13f23fdf41c01fadd28c29cf14706e290e1ef9b55761732deb7c221",
     "client/src/ui/transit/verify.mjs": "36117060bae4775578d11067dba300c217f597a1ea26cf76cf43a59c9cc7f358",
-    "server/Route.Server/Transit/TransitAuth.cs": "27e913a7806fa2c85e6169bd9f124bdba789b93eb0a21428028ff2c7a80aad6c",
+    "server/Route.Server/Transit/TransitAuth.cs": "1d5de543fa8b3e57c156b30312343431841053eacd9378a17307793d196e6025",
     "windows/Route.Windows/route.ico": "d5c52ce08bacb5bdcbe46d5798f5dc5b4b8baf8f6332106e0c287f26afcf8413",
     "windows/Route.Windows/tray-16.png": "e7ced2e5607dbd2bc9b338534d58196d6fce7b7ded0620f79885c1712971f1f9",
     "windows/Route.Windows/tray-20.png": "ce39b22d3f7c911f1bfe9c5e87a2d0b759e9bc8072b5fe2eb727ca0d36dd8924",
