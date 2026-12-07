@@ -16,13 +16,16 @@ static class Program
         using var mutex = new Mutex(true, lockName, out var first);
         if (!first)
         {
-            NativeMethods.ShowExisting();
+            // Signal the first instance (it checks the screen before showing); the title search is the fallback.
+            if (EventWaitHandle.TryOpenExisting(lockName + ".Show", out var signal)) signal.Set();
+            else NativeMethods.ShowExisting();
             return;
         }
+        using var showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, lockName + ".Show");
 
         Directory.CreateDirectory(DataDir);
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm(Settings.Load()));
+        Application.Run(new MainForm(Settings.Load(), showSignal));
     }
 }
 

@@ -22,9 +22,17 @@ public sealed class MainForm : Form
     readonly WindowChrome chrome;
     static readonly HttpClient Probe = new() { Timeout = TimeSpan.FromSeconds(5) };
 
-    public MainForm(Settings settings)
+    readonly EventHandler displayChanged;
+    readonly RegisteredWaitHandle? showWait;
+
+    /// <param name="showSignal">Set by a second launch: bring this window back (see Program.cs).</param>
+    public MainForm(Settings settings, EventWaitHandle? showSignal = null)
     {
         this.settings = settings;
+        displayChanged = (_, _) => { if (IsHandleCreated) BeginInvoke(EnsureOnScreen); };
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += displayChanged;
+        if (showSignal is not null)
+            showWait = ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => { if (IsHandleCreated) BeginInvoke(ShowWindow); }, null, -1, false);
         chrome = new WindowChrome(this, () => web.CoreWebView2);
         Text = WindowTitle;
         BackColor = Bg;
@@ -177,17 +185,68 @@ public sealed class MainForm : Form
         base.OnFormClosing(e);
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= displayChanged;
+            showWait?.Unregister(null);
+        }
+        base.Dispose(disposing);
+    }
+
+    /// <summary>Second launch: restore, make sure the window is on a screen that is on, and bring it forward.</summary>
+    void ShowWindow()
+    {
+        EnsureOnScreen(); // before Show(): hidden / minimized windows are not moved when a display goes away
+        Show();
+        if (WindowState == FormWindowState.Minimized)
+        {
+            WindowState = FormWindowState.Normal;
+            EnsureOnScreen(); // RestoreBounds are only reliable before the restore
+        }
+        Activate();
+    }
+
+    /// <summary>True when the top strip (title bar area) of the rectangle is clearly on some screen.</summary>
+    static bool OnScreen(Rectangle r)
+    {
+        var strip = new Rectangle(r.X, r.Y, r.Width, 48);
+        return Screen.AllScreens.Any(s =>
+        {
+            var i = Rectangle.Intersect(strip, s.WorkingArea);
+            return i.Width >= 120 && i.Height >= 24;
+        });
+    }
+
+    /// <summary>The window is on a screen that is gone (second monitor off): move it to the screen under the cursor.</summary>
+    void EnsureOnScreen()
+    {
+        var maximized = WindowState == FormWindowState.Maximized;
+        var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        if (OnScreen(b)) return;
+        var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        var w = Math.Max(MinimumSize.Width, Math.Min(b.Width, area.Width * 9 / 10));
+        var h = Math.Max(MinimumSize.Height, Math.Min(b.Height, area.Height * 9 / 10));
+        var target = new Rectangle(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h);
+        if (maximized) WindowState = FormWindowState.Normal;
+        Bounds = target;
+        if (maximized) WindowState = FormWindowState.Maximized;
+    }
+
     void RestorePlacement()
     {
         var p = Placement.Load();
         var rect = p is null ? Rectangle.Empty : new Rectangle(p.X, p.Y, p.Width, p.Height);
-        if (p is null || rect.Width < 640 || rect.Height < 480 || !Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(rect)))
+        StartPosition = FormStartPosition.Manual;
+        if (p is null || rect.Width < 640 || rect.Height < 480 || !OnScreen(rect))
         {
-            Size = new Size(1280, 800);
-            StartPosition = FormStartPosition.CenterScreen;
+            var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            var w = Math.Min(1280, area.Width * 9 / 10);
+            var h = Math.Min(800, area.Height * 9 / 10);
+            Bounds = new Rectangle(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h);
             return;
         }
-        StartPosition = FormStartPosition.Manual;
         Bounds = rect;
         if (p.Maximized) WindowState = FormWindowState.Maximized;
     }
