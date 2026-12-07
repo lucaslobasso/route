@@ -20,7 +20,8 @@ Raw files only: no library, no metadata scraping.
   `FfJson` in `Media.cs` for ffprobe output), SQLite via `Microsoft.Data.Sqlite` (`/data/route.db`: trash, resume, state, uploads).
   Contract: `docs/api.md` (keep it the source of truth). Port 7338, env prefix `ROUTE_`. Tests in `Route.Server.Tests`.
 - `windows/` `Route.Windows` WebView2 CLIENT only (server URL in `route.json` next to the exe; sends `X-Transit-Device` to the server origin).
-  `publish.ps1`, `install.ps1`. No bundled server.
+  `publish.ps1`, `install.ps1`. No bundled server. Single instance: a second launch sets the named event `<lock>.Show`; the first window
+  runs `EnsureOnScreen` (top strip must be on a screen, else centred on the cursor screen; also on display changes) and comes forward.
 - `docker/Dockerfile` builds client + server into one image (`docker/e2e.sh` = API E2E against a throwaway container). Deployed from a
   compose stack; nothing runs as a Windows service.
 
