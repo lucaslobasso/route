@@ -33,6 +33,9 @@ RUN case "$TARGETARCH" in \
 
 # 3. Runtime base: Alpine + ffmpeg (8.1 on Alpine 3.24: decodes HEIC/HEIF via the mov demuxer + hevc, AVIF via dav1d)
 FROM mcr.microsoft.com/dotnet/runtime-deps:11.0-alpine AS runtime-base
+LABEL org.opencontainers.image.source="https://github.com/lucaslobasso/route"
+LABEL org.opencontainers.image.description="Route: browse and play the raw files in your folders from a phone, TV or PC"
+LABEL org.opencontainers.image.licenses="MIT"
 RUN apk add --no-cache ffmpeg \
  && addgroup -S route && adduser -S -G route -H -s /sbin/nologin route \
  && mkdir -p /data /roots /transit && chown route:route /data /roots /transit
