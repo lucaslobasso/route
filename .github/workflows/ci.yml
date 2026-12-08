@@ -45,10 +45,10 @@ jobs:
         run: docker build -f docker/Dockerfile --build-arg ROUTE_COMMIT="${GITHUB_SHA::7}" -t route:ci .
       - name: Smoke test
         run: |
-          docker run -d --name r -p 7338:7338 route:ci
+          docker run -d --name route-ci -p 7338:7338 route:ci
           for i in $(seq 1 60); do curl -sf localhost:7338/healthz && break; sleep 2; done
           echo
-          docker logs r
+          docker logs route-ci
           curl -sf localhost:7338/healthz > /dev/null || { echo "health check failed"; exit 1; }
           curl -sf localhost:7338/ | grep -q '<div id="app">' || { echo "web client not served"; exit 1; }
       - name: Push to GHCR
