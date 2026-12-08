@@ -60,22 +60,20 @@ Settings (account, trash, view, server, about, hidden files):
 
 ### Server (Docker)
 
-The image is not published to a registry: build it from this repo. In a folder for the deployment, clone the repo and add a `compose.yaml` and a `.env`.
-
-```bash
-git clone https://github.com/lucaslobasso/route.git
-```
+A prebuilt image is published to the GitHub Container Registry as `ghcr.io/lucaslobasso/route` (`latest` follows `main`, version tags follow releases; linux/amd64). In a folder for the deployment, add a `compose.yaml` and a `.env`.
 
 `compose.yaml`:
 
 ```yaml
 services:
   route:
-    build:
-      context: ./route
-      dockerfile: docker/Dockerfile
-      args:
-        ROUTE_COMMIT: ${ROUTE_COMMIT:-dev}   # shown in Settings > About
+    image: ghcr.io/lucaslobasso/route:latest
+    # Or build from source instead (git clone https://github.com/lucaslobasso/route.git next to this file):
+    # build:
+    #   context: ./route
+    #   dockerfile: docker/Dockerfile
+    #   args:
+    #     ROUTE_COMMIT: ${ROUTE_COMMIT:-dev}   # shown in Settings > About
     restart: unless-stopped
     ports:
       - "7338:7338"
@@ -114,17 +112,22 @@ TRANSIT_DEVICE_KEY=change-me-too
 Start it and open `http://<your-host>:7338`:
 
 ```bash
-docker compose up -d --build route
+docker compose up -d route
 ```
 
 Without Compose, the same thing as one command:
 
 ```bash
-docker build -f docker/Dockerfile --build-arg ROUTE_COMMIT=$(git rev-parse --short HEAD) -t route .
 docker run -d --name route -p 7338:7338 \
   -e ROUTE_ROOTS="Videos=/roots/Videos;Pictures=/roots/Pictures" \
   -v /srv/videos:/roots/Videos -v /srv/pictures:/roots/Pictures \
-  -v route-data:/data -v transit:/transit route
+  -v route-data:/data -v transit:/transit ghcr.io/lucaslobasso/route:latest
+```
+
+To build the image yourself (any architecture), from a clone of this repo:
+
+```bash
+docker build -f docker/Dockerfile --build-arg ROUTE_COMMIT=$(git rev-parse --short HEAD) -t route .
 ```
 
 #### Sources
@@ -259,9 +262,10 @@ Five wrong hidden PINs lock that user out for a minute. **Settings > Change hidd
 ## Update
 
 ```bash
-cd route && git pull && cd ..
-docker compose up -d --build route
+docker compose pull route && docker compose up -d route
 ```
+
+Built from source instead: `cd route && git pull && cd .. && docker compose up -d --build route`.
 
 Your data (`route-data`, `transit`) stays. TVs update themselves. For the Windows app, run `publish.ps1` and `install.ps1` again (an existing `route.json` is kept).
 
@@ -313,7 +317,7 @@ docs/                   API contract (api.md)
 - **Not run on a real TV.** The Tizen app builds and passes an automated Chromium 63 syntax check. Expect rough edges.
 - **Video needs ffmpeg** (in the image) for thumbnails, remuxing, trimming and seek previews.
 - **Docker image: amd64 verified.** The arm64 build is untested.
-- **No registry image.** You build it from the repo.
+- **Registry image is amd64 only.** On arm64, build it from the repo.
 
 ## The transit family
 
