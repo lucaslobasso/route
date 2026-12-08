@@ -7,11 +7,13 @@
 ![Docker](https://img.shields.io/badge/server-Docker-2496ED)
 ![.NET 11](https://img.shields.io/badge/.NET-11-512BD4)
 
+<p align="center"><img src="docs/screenshots/desktop-grid.webp" alt="Route on the desktop: a folder of photos as a grid" width="760"></p>
+
 A self-hosted file manager and media player for the phone, the PC and a Samsung TV. Route shows the folders you give it (videos, pictures, downloads, documents), opens what is in them, and lets you move, rename, upload, trim and clean up, with a trash that keeps mistakes recoverable.
 
 It works on raw files: there is no library and no metadata scraping. One small server in Docker serves the same web app to every device.
 
-**[What you get](#what-you-get) · [Install](#install) · [Configuration](#configuration) · [Using it](#using-it) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting) · [Development](#development) · [Status and limits](#status-and-limits)**
+**[What you get](#what-you-get) · [How it looks](#how-it-looks) · [Install](#install) · [Configuration](#configuration) · [Using it](#using-it) · [How it works](#how-it-works) · [Troubleshooting](#troubleshooting) · [Development](#development) · [Status and limits](#status-and-limits)**
 
 The API contract is in [`docs/api.md`](docs/api.md).
 
@@ -24,6 +26,29 @@ The API contract is in [`docs/api.md`](docs/api.md).
 - **Hidden sources.** A source marked `hidden` disappears from every list. It opens only from Settings behind a second, per-user PIN, and locks again when you leave, switch apps or stop using it for 5 minutes.
 - **One sign-in for the family of apps.** A PIN gate shared with Terminal, Tube and Line (see [The transit family](#the-transit-family)).
 - **Phone first.** Touch on phones and tablets, mouse and keyboard on the PC, the remote (arrows, Enter, Back) on the TV.
+
+## How it looks
+
+Route is phone first, so the phone views come first. The pictures show a real folder of photos and game clips.
+
+<p>
+  <img src="docs/screenshots/phone-folders.webp" alt="Phone: the sources" width="19%">
+  <img src="docs/screenshots/phone-list.webp" alt="Phone: a folder with video thumbnails" width="19%">
+  <img src="docs/screenshots/phone-grid.webp" alt="Phone: grid view" width="19%">
+  <img src="docs/screenshots/phone-player.webp" alt="Phone: the video player" width="19%">
+  <img src="docs/screenshots/phone-image.webp" alt="Phone: the image viewer" width="19%">
+</p>
+
+On the desktop the same app has a side rail and denser grids:
+
+<p>
+  <img src="docs/screenshots/desktop-list.webp" alt="Desktop: list view" width="49%">
+  <img src="docs/screenshots/desktop-player.webp" alt="Desktop: the video player" width="49%">
+</p>
+
+Settings (account, trash, view, server, about, hidden files):
+
+<p><img src="docs/screenshots/phone-settings.webp" alt="Phone: Settings" width="24%"></p>
 
 ## Requirements
 
