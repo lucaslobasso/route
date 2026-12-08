@@ -5,7 +5,8 @@
 .DESCRIPTION
   Copies the bundle built by publish.ps1 to %LOCALAPPDATA%\Programs\Route and adds a Start menu
   shortcut. An existing route.json is kept.
-  -DeviceKey (or TRANSIT_DEVICE_KEY from personal-arr\.env) is written into a new route.json so the app skips the PIN gate. No admin rights needed.
+  The PIN gate's device key (-DeviceKey, else $env:TRANSIT_DEVICE_KEY, else TRANSIT_DEVICE_KEY in the file given with
+  -EnvFile) is written into route.json so the app skips the PIN gate. Never printed. No admin rights needed.
 
 .EXAMPLE
   pwsh windows/publish.ps1; pwsh windows/install.ps1
@@ -15,7 +16,9 @@
 param(
   [switch]$DesktopShortcut,
   [switch]$Uninstall,
-  [string]$DeviceKey
+  [string]$DeviceKey,
+  # A .env file that holds TRANSIT_DEVICE_KEY (for example the one next to your server's compose file).
+  [string]$EnvFile
 )
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path (Join-Path $PSScriptRoot '..')
@@ -48,14 +51,17 @@ $saved = if (Test-Path $keep) { Get-Content -Raw $keep } else { $null }
 Copy-Item -Recurse -Force (Join-Path $src '*') $dest
 if ($saved) { Set-Content -NoNewline -Path $keep -Value $saved }
 
-# Device key (shared transit PIN gate): -DeviceKey, else TRANSIT_DEVICE_KEY from personal-arr\.env. Never printed.
-if (-not $DeviceKey) {
-  $env1 = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'GitHub\personal-arr\.env'
-  if (Test-Path $env1) {
-    $m = Select-String -Path $env1 -Pattern '^\s*TRANSIT_DEVICE_KEY\s*=\s*(.+?)\s*$' | Select-Object -First 1
-    if ($m) { $DeviceKey = $m.Matches[0].Groups[1].Value.Trim('"', "'") }
-  }
+# Reads TRANSIT_DEVICE_KEY from a .env style file. Never printed.
+function Read-DeviceKeyFile([string]$file) {
+  if (-not (Test-Path -LiteralPath $file)) { throw "EnvFile not found: $file" }
+  $m = Select-String -LiteralPath $file -Pattern '^\s*TRANSIT_DEVICE_KEY\s*=\s*(.+?)\s*$' | Select-Object -Last 1
+  if ($m) { return $m.Matches[0].Groups[1].Value.Trim('"', "'") }
+  return $null
 }
+
+# Device key (shared transit PIN gate): -DeviceKey, else $env:TRANSIT_DEVICE_KEY, else the file named by -EnvFile. Never printed.
+if (-not $DeviceKey) { $DeviceKey = $env:TRANSIT_DEVICE_KEY }
+if (-not $DeviceKey -and $EnvFile) { $DeviceKey = Read-DeviceKeyFile $EnvFile }
 if ($DeviceKey) {
   # Keep a deviceKey already in route.json; otherwise add it (the json is JSONC: edit the text, not parse it).
   $cur = Get-Content -Raw $keep
@@ -65,6 +71,8 @@ if ($DeviceKey) {
     Set-Content -NoNewline -Path $keep -Value $cur
     Write-Host 'Device key written to route.json.'
   }
+} else {
+  Write-Host 'No device key (use -DeviceKey, $env:TRANSIT_DEVICE_KEY or -EnvFile <path>): the app shows the web PIN screen if the server gate is on.' -ForegroundColor Yellow
 }
 
 $shell = New-Object -ComObject WScript.Shell

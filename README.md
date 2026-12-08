@@ -180,7 +180,7 @@ pwsh windows/publish.ps1                          # builds dist-windows\Route an
 pwsh windows/install.ps1 -DeviceKey <the key>     # installs to %LOCALAPPDATA%\Programs\Route with a Start menu shortcut
 ```
 
-`-DeviceKey` is the server's `TRANSIT_DEVICE_KEY` value. With it the window skips the PIN screen. Other switches: `-DesktopShortcut` and `-Uninstall`.
+`-DeviceKey` is the server's `TRANSIT_DEVICE_KEY` value. With it the window skips the PIN screen. Leave `-DeviceKey` out and the script uses the `TRANSIT_DEVICE_KEY` environment variable, or reads it from a `.env` file you name with `-EnvFile <path>`. Other switches: `-DesktopShortcut` and `-Uninstall`.
 
 The server address and the optional device key are in `route.json` next to `Route.exe`. The default is `http://localhost:7338`. When the server does not answer, the window shows the reason and a **Retry** button.
 
