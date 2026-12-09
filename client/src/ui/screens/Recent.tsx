@@ -1,7 +1,7 @@
 // Recent: files opened lately (last 50, kept on this device) and "Continue" for audio and video
 // that were left part-way (positions from the server, falling back to this device).
 
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { getResume } from '../../api/route'
 import type { Entry } from '../../api/types'
 import { formatClock, formatSize, relativeTime } from '../../files/format'
@@ -12,6 +12,7 @@ import { loadRecent, loadResumeMap, saveRecent } from '../../store'
 import { useApp } from '../app'
 import { Button, Header, Icon, Message, useReactivated } from '../components'
 import { FileThumb } from '../file-views'
+import { usePullRefresh } from '../transit/src/use-pull-refresh'
 
 function asEntry(r: RecentItem): Entry {
   return { name: r.name, path: r.path, dir: false, size: r.size, mtime: r.mtime, kind: r.kind, ext: r.ext }
@@ -22,14 +23,14 @@ export function RecentScreen(props: { active: boolean }) {
   const [recent, setRecent] = useState<RecentItem[]>(loadRecent)
   const [resume, setResume] = useState<ResumeMap>(loadResumeMap)
 
-  const refresh = () => {
+  const refresh = (): Promise<void> => {
     const items = loadRecent()
     setRecent(items)
     const local = loadResumeMap()
     setResume(local)
     // The server keeps the positions per user; ask for the media among the first few.
     const media = items.filter((i) => i.kind === 'video' || i.kind === 'audio').slice(0, 12)
-    Promise.all(media.map((m) => getResume(m.path).then((r) => ({ m, r }), () => ({ m, r: null })))).then((rs) => {
+    return Promise.all(media.map((m) => getResume(m.path).then((r) => ({ m, r }), () => ({ m, r: null })))).then((rs) => {
       const merged: ResumeMap = { ...local }
       for (const x of rs) {
         if (x.r && x.r.position > 5 && x.r.duration > 0 && x.r.position < x.r.duration * 0.95) {
@@ -39,8 +40,10 @@ export function RecentScreen(props: { active: boolean }) {
       setResume(merged)
     })
   }
-  useEffect(refresh, [])
-  useReactivated(props.active, refresh)
+  useEffect(() => { refresh() }, [])
+  useReactivated(props.active, () => { refresh() })
+  const page = useRef<HTMLDivElement>(null)
+  usePullRefresh(page, refresh, { enabled: props.active })
 
   const cont = continueItems(recent, resume)
   const open = (r: RecentItem) => app.openEntry(asEntry(r))
@@ -53,7 +56,7 @@ export function RecentScreen(props: { active: boolean }) {
   return (
     <div class="tab-screen">
       <Header title="Recent" />
-      <div class="page" data-vscroll="">
+      <div class="page" data-vscroll="" ref={page}>
         {recent.length === 0 ? (
           <Message icon="history" title="Nothing opened yet" text="Files you open show up here, with a Continue row for recordings and videos you left half-way." />
         ) : (

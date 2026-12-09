@@ -1,7 +1,7 @@
 // Settings: Account, Trash, View, Server, About. Wide screens and the TV show the section list on
 // the left and the section on the right; on a phone the list pushes the section.
 
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { REPO_URL } from '../../links'
 import { isTizen, isWindowsApp } from '../../platform'
 import { BUILD, VERSION } from '../../version'
@@ -19,6 +19,7 @@ import { Button, Choice, Header, Icon, Row, TextField, Toggle, errorText } from 
 import { SettingsAccount } from '../settings-account'
 import { TvAppPanel } from '../update'
 import { useWide } from '../wide'
+import { usePullRefresh } from '../transit/src/use-pull-refresh'
 import markSvg from '../transit/mark.svg?raw'
 import { TrashSection } from './SettingsTrash'
 
@@ -56,6 +57,15 @@ export function SettingsScreen(props: { active: boolean }) {
     hiddenSession.start(token).then(() => app.openHidden(), (e) => app.toast(errorText(e)))
   }
   const wide = useWide()
+  // Pull to refresh (touch): bumping app.rev reloads the roots, the trash list and the hidden state.
+  const phonePage = useRef<HTMLDivElement>(null)
+  const panePage = useRef<HTMLDivElement>(null)
+  const pullReload = () => {
+    app.changed()
+    return new Promise<void>((r) => window.setTimeout(r, 700))
+  }
+  usePullRefresh(phonePage, pullReload, { enabled: props.active && !pinFlow })
+  usePullRefresh(panePage, pullReload, { enabled: props.active && !pinFlow })
   const sections = sectionsFor(isTizen)
   const [picked, setPicked] = useState<SectionId | null>(null)
   const current: SectionId | null = wide ? picked || sections[0].id : picked
@@ -107,13 +117,13 @@ export function SettingsScreen(props: { active: boolean }) {
       {wide ? (
         <div class="settings-split">
           <div class="settings-nav" data-vscroll="">{list}</div>
-          <div class="settings-pane page settings" data-vscroll="" key={current || ''}>
+          <div class="settings-pane page settings" data-vscroll="" key={current || ''} ref={panePage}>
             <h2 class="settings-title">{title}</h2>
             {body}
           </div>
         </div>
       ) : (
-        <div class="page settings" data-vscroll="">{current ? body : list}</div>
+        <div class="page settings" data-vscroll="" ref={phonePage}>{current ? body : list}</div>
       )}
       {pinFlow && hidden ? (
         <HiddenPin mode={pinFlow} device={hidden.device} name={hiddenUser} onUnlocked={unlocked}

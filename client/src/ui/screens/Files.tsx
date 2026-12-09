@@ -23,6 +23,7 @@ import { Breadcrumb, EntryList, FileCard, FileRow, RootCards } from '../file-vie
 import type { ItemProps } from '../file-views'
 import { FolderPicker, NewSheet, SortSheet, TextPrompt, useConflictAsk } from '../file-sheets'
 import { Icon } from '../components'
+import { usePullRefresh } from '../transit/src/use-pull-refresh'
 
 type Sheetname = null | 'sort' | 'new' | 'move' | 'copy' | 'rename' | 'folder' | 'delete'
 
@@ -49,7 +50,6 @@ export function FilesScreen(props: { active: boolean }) {
 
   // ---- the listing ----
   const [data, setData] = useState<Loaded>({ path, entries: null, error: null })
-  const [refreshing, setRefreshing] = useState(false)
   const gen = useRef(0)
   const load = () => {
     if (path === '/') {
@@ -202,51 +202,8 @@ export function FilesScreen(props: { active: boolean }) {
     },
   } : {}
 
-  // ---- pull to refresh (touch) ----
-  const [pull, setPull] = useState(0)
-  useEffect(() => {
-    const el = scroller.current
-    if (!el || readOnlyTv) return
-    let startY = 0
-    let tracking = false
-    let dist = 0
-    const onStart = (e: TouchEvent) => {
-      tracking = el.scrollTop <= 0 && e.touches.length === 1
-      startY = e.touches[0].clientY
-      dist = 0
-    }
-    const onMove = (e: TouchEvent) => {
-      if (!tracking) return
-      const dy = e.touches[0].clientY - startY
-      if (dy <= 0 || el.scrollTop > 0) {
-        if (dist) { dist = 0; setPull(0) }
-        return
-      }
-      dist = Math.min(88, dy * 0.5)
-      setPull(dist)
-    }
-    const onEnd = () => {
-      if (!tracking) return
-      tracking = false
-      const fire = dist >= 56
-      dist = 0
-      setPull(0)
-      if (fire) {
-        setRefreshing(true)
-        load().then(() => setRefreshing(false), () => setRefreshing(false))
-      }
-    }
-    el.addEventListener('touchstart', onStart, { passive: true })
-    el.addEventListener('touchmove', onMove, { passive: true })
-    el.addEventListener('touchend', onEnd)
-    el.addEventListener('touchcancel', onEnd)
-    return () => {
-      el.removeEventListener('touchstart', onStart)
-      el.removeEventListener('touchmove', onMove)
-      el.removeEventListener('touchend', onEnd)
-      el.removeEventListener('touchcancel', onEnd)
-    }
-  }, [path, prefs.sort, prefs.order, prefs.hidden])
+  // ---- pull to refresh (touch; the shared transit-ui gesture) ----
+  usePullRefresh(scroller, () => load(), { enabled: props.active && sheet === null && !sel.on })
 
   // ---- render ----
   const itemProps = (e: Entry, i: number): ItemProps => ({
@@ -306,9 +263,6 @@ export function FilesScreen(props: { active: boolean }) {
       </header>
 
       <div class="page files-page" data-vscroll="" ref={scroller} onScroll={onScroll}>
-        <div class={'ptr' + (refreshing ? ' is-busy' : '')} style={{ height: refreshing ? '4rem' : pull + 'px' }} aria-hidden="true">
-          {pull > 0 || refreshing ? <Icon name="refresh" class={refreshing ? 'ptr-spin' : ''} /> : null}
-        </div>
         {atRoots ? (
           app.roots.length
             ? <RootCards roots={app.roots} onOpen={(r) => app.files.go('/' + r.name)} />
