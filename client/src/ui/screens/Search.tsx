@@ -8,12 +8,13 @@ import { baseName, parentPath, rootOf } from '../../files/paths'
 import { useApp, useFilesNav } from '../app'
 import { Button, Chip, Header, Message, Spinner, TextField, errorText } from '../components'
 import { FileThumb } from '../file-views'
+import { usePullRefresh } from '../transit/src/use-pull-refresh'
 
 type Scope = 'folder' | 'root' | 'all'
 
 export const SEARCH_DEBOUNCE_MS = 300
 
-export function SearchScreen(_props: { active: boolean }) {
+export function SearchScreen(props: { active: boolean }) {
   const app = useApp()
   const snap = useFilesNav(app.files)
   const here = snap.path
@@ -49,6 +50,18 @@ export function SearchScreen(_props: { active: boolean }) {
     return () => window.clearTimeout(t)
   }, [q, base, app.rev])
 
+  // Pull to refresh: run the current search again (no debounce, spinner stays until it settles).
+  const page = useRef<HTMLDivElement>(null)
+  usePullRefresh(page, () => {
+    const term = q.trim()
+    if (!term) return undefined
+    const g = ++gen.current
+    return search(base, term).then(
+      (r) => { if (g === gen.current) { setRes(r); setBusy(false); setError(null) } },
+      (e) => { if (g === gen.current) { setError(errorText(e)); setBusy(false) } },
+    )
+  }, { enabled: props.active })
+
   const scopeLabel = (s: Scope) => s === 'folder' ? 'This folder' : s === 'root' ? (here === '/' ? 'All folders' : rootOf(here).slice(1)) : 'Everywhere'
   const scopes: Scope[] = folderOk ? ['folder', 'root', 'all'] : ['root', 'all']
 
@@ -63,7 +76,7 @@ export function SearchScreen(_props: { active: boolean }) {
           <Chip key={s} current={eff === s} onClick={() => setScope(s)}>{scopeLabel(s)}</Chip>
         ))}
       </div>
-      <div class="page" data-vscroll="">
+      <div class="page" data-vscroll="" ref={page}>
         {!q.trim() ? (
           <Message icon="search" title="Find a file" text="Type part of a name. Search looks through folders below the place you pick above." />
         ) : error ? (

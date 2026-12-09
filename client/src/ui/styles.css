@@ -171,9 +171,6 @@ html:not(.tv) .crumb:hover { background: var(--glass); color: var(--text); }
 .sel-count { flex: 1 1 auto; margin: 0 var(--s2); font-size: var(--fs-lg); font-weight: 600; }
 
 /* Pull to refresh. */
-.ptr { flex: none; display: flex; align-items: center; justify-content: center; overflow: hidden; color: var(--muted); }
-.ptr .icon { font-size: 2.4rem; }
-.ptr-spin { animation: t-spin 0.9s linear infinite; }
 
 /* ---- Files: rows, cards ------------------------------------------------------------------ */
 
