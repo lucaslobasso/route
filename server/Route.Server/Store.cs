@@ -92,6 +92,11 @@ public sealed class Store
         Query("SELECT position, duration, updated FROM resume WHERE user = $u AND path = $p",
             r => new ResumeInfo(r.GetDouble(0), r.GetDouble(1), r.GetString(2)), ("$u", user), ("$p", path)).FirstOrDefault();
 
+    /// <summary>Every user's resume points, newest first (Smart Hub Preview: the household's "continue watching").</summary>
+    public List<(string Path, double Position, double Duration, string Updated)> AllResume() =>
+        Query("SELECT path, position, duration, updated FROM resume ORDER BY updated DESC, rowid DESC",
+            r => (r.GetString(0), r.GetDouble(1), r.GetDouble(2), r.GetString(3)));
+
     public void PutResume(string user, string path, double position, double duration)
     {
         using var c = Open();

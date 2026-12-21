@@ -8,7 +8,7 @@ public sealed record RootDef(string Name, string Path, bool ReadOnly, bool Hidde
 
 public sealed record RouteSettings(int Port, string DataDir, string WebDir, IReadOnlyList<RootDef> Roots)
 {
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
 
     /// <summary>ffmpeg / ffprobe executables (ROUTE_FFMPEG / ROUTE_FFPROBE, default on PATH).</summary>
     public string Ffmpeg { get; init; } = "ffmpeg";

@@ -170,6 +170,14 @@ Route is not in the Samsung store. You sideload it once; after that it updates i
 3. Open [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung), pick the TV, choose a custom `.wgt` and select `client/dist-tizen/Route.wgt`. Keep the default certificate and install.
 4. Open Route on the TV and enter the address of your server (host and port, for example `192.168.1.20:7338`).
 
+**Home bar preview (optional).** With the TV's focus on Route in the Smart Hub bar, the TV can show "Continue watching" tiles: the videos you started and did not finish (every user's resume points, newest first, up to 20, with "12 min left"). A click opens the folder and the video at the saved position. Hidden sources never appear. Build the package with the preview URL (your PC's LAN address; the device key is added as `?k=` automatically):
+
+```bash
+TRANSIT_DEVICE_KEY=<the key> TRANSIT_PREVIEW_URL=http://<pc-ip>:7338/tv/preview.json npm run wgt
+```
+
+The TV fetches that JSON about every 10 minutes; tile images come from `/tv/preview/img`. Samsung documents Smart Hub Preview for 2016-2021 TVs, and whether a sideloaded app shows the tiles is not confirmed. Without `TRANSIT_PREVIEW_URL` the package has no preview and nothing changes.
+
 The whole interface works with the remote (arrows, Enter, Back). The TV sends a short-lived media token with thumbnails and video, so the PIN stays on.
 
 Signing with your own Tizen Studio certificate, setup and debugging are in [`client/shells/tizen/README.md`](client/shells/tizen/README.md).
@@ -313,7 +321,7 @@ docs/                   API contract (api.md)
 
 ## Status and limits
 
-- **Early version, v0.1.0.** Unit and API tests, a Docker API E2E (72 checks) and a headless Chromium run (sign-in, browsing, image, remuxed video, Settings) cover it.
+- **Early version, v0.2.0.** Unit and API tests, a Docker API E2E (72 checks) and a headless Chromium run (sign-in, browsing, image, remuxed video, Settings) cover it.
 - **Not run on a real TV.** The Tizen app builds and passes an automated Chromium 63 syntax check. Expect rough edges.
 - **Video needs ffmpeg** (in the image) for thumbnails, remuxing, trimming and seek previews.
 - **Docker image: amd64 verified.** The arm64 build is untested.

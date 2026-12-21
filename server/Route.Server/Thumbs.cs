@@ -16,33 +16,38 @@ public sealed class Thumbs(RouteSettings opts, Media media)
     private readonly ConcurrentDictionary<string, Lazy<Task<string?>>> _inflight = new();
     private readonly ConcurrentDictionary<string, byte> _failed = new();
 
-    public static string CacheKey(FileInfo f, int size) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{Media.Key(f)}|{size}")))[..32];
+    /// <summary>Smart Hub Preview tile image: 16by9, cover-cropped to this exact size (<c>Get(..., preview: true)</c>).</summary>
+    public const int PreviewWidth = 444, PreviewHeight = 250;
+
+    public static string CacheKey(FileInfo f, int size, bool preview = false) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{Media.Key(f)}|{size}{(preview ? "|pv" : "")}")))[..32];
 
     /// <summary>Path of the cached JPEG, or null when no thumbnail is possible.</summary>
-    public async Task<string?> Get(string fullPath, int size, CancellationToken ct)
+    public async Task<string?> Get(string fullPath, int size, CancellationToken ct, bool preview = false)
     {
         var f = new FileInfo(fullPath);
         if (!f.Exists) return null;
         var kind = FileTypes.Kind(f.Name);
         if (kind is not ("image" or "video" or "audio")) return null;
-        var key = CacheKey(f, size);
+        var key = CacheKey(f, size, preview);
         var file = Path.Combine(opts.ThumbsDir, key + ".jpg");
         if (File.Exists(file)) return file;
         if (_failed.ContainsKey(key) || !media.Ff.Available) return null;
-        var job = _inflight.GetOrAdd(key, k => new Lazy<Task<string?>>(() => Make(fullPath, kind, size, file, k)));
+        var job = _inflight.GetOrAdd(key, k => new Lazy<Task<string?>>(() => Make(fullPath, kind, size, file, k, preview)));
         try { return await job.Value.WaitAsync(ct); }
         finally { if (job.Value.IsCompleted) _inflight.TryRemove(key, out _); }
     }
 
-    private async Task<string?> Make(string src, string kind, int size, string file, string key)
+    private async Task<string?> Make(string src, string kind, int size, string file, string key, bool preview)
     {
         await _gate.WaitAsync();
         try
         {
             Directory.CreateDirectory(opts.ThumbsDir);
             var temp = file + "." + Ops.NewId() + ".tmp.jpg";
-            var scale = $"scale='min({size},iw)':'min({size},ih)':force_original_aspect_ratio=decrease";
+            var scale = preview
+                ? $"scale={PreviewWidth}:{PreviewHeight}:force_original_aspect_ratio=increase,crop={PreviewWidth}:{PreviewHeight}"
+                : $"scale='min({size},iw)':'min({size},ih)':force_original_aspect_ratio=decrease";
             var args = new List<string> { "-hide_banner", "-loglevel", "error", "-nostdin", "-y" };
             switch (kind)
             {
