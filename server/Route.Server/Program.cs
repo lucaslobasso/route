@@ -135,6 +135,18 @@ app.MapTransitAuth();
 
 app.MapGet("/healthz", () => Json(new Health(true, RouteSettings.Version, media.Ff.Available), RouteJson.Default.Health));
 
+// Smart Hub Preview (Preview.cs): the tiles JSON + their images. Both are gated like /api (device key as ?k=).
+app.MapTransitPreview(ctx => RoutePreview.Build(ctx, store, guard));
+app.MapGet(RoutePreview.ImagePath, async (HttpContext http, string? path) =>
+{
+    // Hidden roots answer 404 here: the preview request never carries a hidden token.
+    var r = guard.Resolve(path);
+    if (!File.Exists(r.FullPath) || FileTypes.Kind(r.Name) != "video") throw RouteException.NotFound("no preview image");
+    var img = await thumbs.Get(r.FullPath, 0, http.RequestAborted, preview: true) ?? throw RouteException.NotFound("no preview image");
+    http.Response.Headers.CacheControl = "private, max-age=3600";
+    return Results.File(img, "image/jpeg", lastModified: File.GetLastWriteTimeUtc(img));
+});
+
 var api = app.MapGroup("/api");
 // TV diagnostics (RemoteLog.cs): open, like /tv.
 api.MapRemoteLog();

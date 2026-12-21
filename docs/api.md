@@ -13,6 +13,12 @@ resolved path (symlinks/junctions followed) must stay inside its root (403). Roo
 (rename, mkdir, upload, trim) must be valid file names: no `/ \ < > : " | ? *`, NUL or control characters, not `.`/`..`,
 no trailing dot or space, no Windows reserved names (CON, NUL, COM1, ...), at most 255 UTF-8 bytes.
 
+## Smart Hub Preview (TV home bar)
+
+- `GET /tv/preview.json`: Samsung preview JSON (transit-ui `TransitPreview`): one section "Continue watching", at most 20 tiles = videos with a resume point of any user, one per file, newest `updated` first; files that no longer exist, non-videos and anything under a hidden root are left out (hidden roots are matched by name, not by token). Tile: `title` (file name without extension), `subtitle` "<folder> · 12 min left" (folder only when the duration is unknown), `image_url` (absolute, carries the request's `?k=`), `image_ratio` `16by9`, `action_data` `{"a":"play","id":"/Root/folder/file.mp4"}`, `is_playable` true. No resume points: 200 with `"sections": []`. `no-store`.
+- `GET /tv/preview/img?path=<file>`: 444x250 JPEG (cover-cropped video frame), cached in `/data/thumbs`; 404 for hidden roots, missing files and non-videos.
+- Both are gated like `/api`; with the PIN gate on the TV passes the device key as `?k=` (built into the .wgt by `TRANSIT_PREVIEW_URL`).
+
 ## Auth (shared transit PIN gate, see transit-ui `server/TransitAuth.cs`, vendored at `server/Route.Server/Transit/`)
 The gate is off until the server has `TRANSIT_SECRET` and at least one user (then every request passes and the user is "local").
 With it on, every `/api/*` route except those marked *open* needs a valid `transit_session` cookie, the header

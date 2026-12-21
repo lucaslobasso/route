@@ -8,6 +8,7 @@ import type { ComponentChildren } from 'preact'
 import { ls, setBase, setDeviceKey, roots as fetchRoots } from '../api/route'
 import type { Entry, Root } from '../api/types'
 import { audio } from '../audio'
+import { openPlayLink, playPath } from '../files/deeplink'
 import { FilesNavigator } from '../files/files-nav'
 import type { HistoryPort, NavSnapshot } from '../files/files-nav'
 import { viewerKind, siblingsOf } from '../files/kinds'
@@ -40,7 +41,7 @@ import { SearchScreen } from './screens/Search'
 import { SettingsScreen } from './screens/Settings'
 import { inShell, rememberMainFocus } from './transit/src/focus-shell'
 import { configureRemoteLog } from './transit/src/shell/remote-log'
-import { markReady } from './transit/src/shell/shell'
+import { markReady, onDeepLink } from './transit/src/shell/shell'
 import { WindowControls } from './transit/src/WindowControls'
 import { Nav as ShellNav } from './transit/src/Nav'
 import type { NavStatus } from './transit/src/Nav'
@@ -411,6 +412,29 @@ function Main(props: { server: string; setServer(url: string | null): void }) {
       () => show([e]),
     )
   }
+
+  // Smart Hub Preview (TV home bar tiles): a tile click arrives as action_data, at a cold start (the shell holds it until
+  // we subscribe) and while the app runs. Folder first so Back from the player lands there; the player resumes by itself.
+  const playLink = useRef<(data: string) => void>(() => {})
+  playLink.current = (data) => {
+    const path = playPath(data)
+    if (!path) return
+    openPlayLink(path, {
+      prepare: () => {
+        if (hiddenSession.get().unlocked) hiddenSession.leave()
+        if (files.get().viewer) files.closeViewer(true)
+        setTab('files')
+      },
+      openFolder: (dir) => files.go(dir),
+      list: (dir) => {
+        const prefs = loadFolderPrefs(dir, view)
+        return ls(dir, prefs).then((l) => sortEntries(l.entries, prefs.sort, prefs.order))
+      },
+      open: (e, list) => openEntry(e, list),
+      notFound: () => toast('That file is no longer there'),
+    })
+  }
+  useEffect(() => onDeepLink((data) => playLink.current(data)), [])
 
   // Back: close the viewer, go up a folder, or return from another tab to Files.
   useKeys((a) => {

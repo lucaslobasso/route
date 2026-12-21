@@ -91,6 +91,12 @@ fallback for older ffmpeg builds.
   memory only, `sw.js` never handles a URL with `ht=`, the Media Session title is "Route". Browser history gets one state-only entry for the page
   (no paths). The move/copy picker inside the page offers hidden and normal roots (`AppCtx.pickRoots`). TV: read-only there too.
 
+## Smart Hub Preview (transit-ui 0.6.0)
+- `Preview.cs` (`RoutePreview`): `MapTransitPreview` at `/tv/preview.json` ("Continue watching" from `Store.AllResume()`, every user, newest first, <= 20, no hidden root /
+  missing file / non-video) and `/tv/preview/img?path=` (`Thumbs.Get(..., preview: true)`: 444x250 cover crop, cached). Hidden roots are skipped by name AND 404 through the guard.
+- Client: `files/deeplink.ts` (`playPath`, `openPlayLink`) + the `onDeepLink` effect in `ui/app.tsx`: a tile click opens the file's folder in Files, then the player (which resumes by itself).
+  Build the TV package with `TRANSIT_PREVIEW_URL=http://<pc-ip>:7338/tv/preview.json` (README, Samsung TV). Real-TV display of sideloaded previews is unverified.
+
 ## Constraints
 - Tizen 5.0 = Chromium 63: build target es2017 for the Tizen bundle, no optional chaining/nullish in shipped code
   (Vite/esbuild transpiles), no `ResizeObserver`, no CSS `gap` on flex, no `aspect-ratio`.
